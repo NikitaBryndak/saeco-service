@@ -1,33 +1,51 @@
 @import "tailwindcss";
 
 @theme {
-  --color-background: #090809;
-  --color-foreground: #dcdfe5;
-  --color-accent: #D6001C; /* Saeco Red */
-  --color-secondary: #008C45; /* Italian Green */
+  --color-background: #0b0a0b;
+  --color-foreground: #e8e6e3;
+  --color-surface: #141214;
+  --color-surface-2: #1c191c;
+  --color-line: rgb(255 255 255 / 0.09);
+  --color-muted: #a3a1a8;
+
+  --color-accent: #d6001c; /* Saeco Red */
+  --color-accent-bright: #ff4b5e; /* red for text on dark backgrounds (AA contrast) */
+  --color-secondary: #008c45; /* Italian Green */
+  --color-secondary-bright: #2fbf71;
+
   --font-sofia: var(--font-sofia-sans);
 }
 
-:root {
-  --background: #090809;
-  --foreground: #dcdfe5;
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
 }
 
 body {
-  background-color: var(--background);
-  color: var(--foreground);
+  background-color: var(--color-background);
+  color: var(--color-foreground);
   font-family: var(--font-sofia), sans-serif;
-  scroll-behavior: smooth;
   overflow-x: hidden;
 }
 
-/* Custom scrollbar for a polished look */
+::selection {
+  background: var(--color-accent);
+  color: #fff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent-bright);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #090809;
+  background: var(--color-background);
 }
 
 ::-webkit-scrollbar-thumb {
@@ -39,33 +57,15 @@ body {
   background: #555;
 }
 
-@keyframes marquee {
-  0% { transform: translateX(0); }
-  100% { transform: translateX(-50%); }
-}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 
-.animate-marquee {
-  animation: marquee 30s linear infinite;
-  display: flex;
-  width: max-content;
-}
-
-.glass {
-  background: rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.glass-hover:hover {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.2);
-}
-
-@keyframes pulse-slow {
-  0%, 100% { opacity: 0.5; transform: scale(1.05); }
-  50% { opacity: 0.4; transform: scale(1.08); }
-}
-
-.animate-pulse-slow {
-  animation: pulse-slow 8s ease-in-out infinite;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -1,6 +1,6 @@
-"use client";
-
 import Image from "next/image";
+import { ArrowUpRight } from "lucide-react";
+import SectionHeading from "./SectionHeading";
 
 const services = [
   {
@@ -14,12 +14,13 @@ const services = [
   },
   {
     id: 2,
-    title: "Діагностика Кавомашин",
+    title: "Діагностика кавомашин",
     subtitle: "Та засоби догляду",
     price: "від 350 грн",
     image: "/image/cog.png",
     buttonText: "Замовити діагностику",
-    description: "Повна діагностика та підбір засобів для чищення і догляду.",},
+    description: "Повна діагностика та підбір засобів для чищення і догляду.",
+  },
   {
     id: 3,
     title: "Ремонт кавомашин",
@@ -42,61 +43,46 @@ const services = [
 
 export default function Services() {
   return (
-    <section id="services" className="py-24 bg-background relative overflow-hidden">
-      {/* Background Elements */}
-      <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none">
-        <div className="absolute top-1/4 -left-64 w-96 h-96 bg-secondary/10 rounded-full blur-3xl"></div>
-        <div className="absolute bottom-1/4 -right-64 w-96 h-96 bg-accent/10 rounded-full blur-3xl"></div>
-      </div>
+    <section id="services" className="relative py-20 md:py-28">
+      <div className="container mx-auto px-4 md:px-6">
+        <SectionHeading eyebrow="Послуги" title="Усе для вашої кавомашини">
+          Повний спектр послуг для кавового обладнання — від термінового ремонту
+          до регулярного обслуговування.
+        </SectionHeading>
 
-      <div className="container mx-auto px-4 relative z-10">
-        <div className="text-center mb-20">
-          <h2 className="text-4xl md:text-5xl font-bold mb-4 tracking-tight">Наші <span className="text-secondary">Послуги</span></h2>
-          <p className="text-gray-300 max-w-2xl mx-auto text-lg">
-            Ми пропонуємо повний спектр послуг для вашого кавового обладнання.
-            Від термінового ремонту до регулярного обслуговування.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
           {services.map((service) => (
-            <div
+            <article
               key={service.id}
-              className="group relative bg-white/5 border border-white/10 rounded-3xl p-8 hover:bg-white/10 transition-all duration-500 hover:-translate-y-2 flex flex-col h-full overflow-hidden"
+              className="group relative flex flex-col rounded-2xl border border-line bg-surface p-7 transition-colors duration-300 hover:border-accent/60 hover:bg-surface-2"
             >
-              <div className="absolute inset-0 bg-gradient-to-b from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"></div>
-              <div className="absolute -inset-px bg-gradient-to-b from-secondary/20 to-accent/20 opacity-0 group-hover:opacity-100 rounded-3xl transition-opacity duration-500 pointer-events-none"></div>
-
-              <div className="relative z-10 flex-1 flex flex-col items-center text-center">
-                <div className="w-24 h-24 mb-8 relative transition-transform duration-500 group-hover:scale-110 group-hover:rotate-3">
-                  <div className="absolute inset-0 bg-secondary/20 rounded-full blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
-                  <Image
-                    src={service.image}
-                    alt={service.title}
-                    fill
-                    className="object-contain drop-shadow-2xl"
-                    sizes="96px"
-                  />
-                </div>
-
-                <h3 className="text-xl font-bold mb-2 text-white group-hover:text-secondary transition-colors">{service.title}</h3>
-                <p className="text-xs text-accent mb-4 font-bold uppercase tracking-widest">{service.subtitle}</p>
-
-                <p className="text-gray-200 text-sm mb-8 leading-relaxed">
-                  {service.description}
-                </p>
-
-                <div className="mt-auto w-full pt-6 border-t border-white/5">
-                  <p className="text-3xl font-bold text-white mb-6 tracking-tight group-hover:text-secondary transition-colors">{service.price}</p>
-                  <a
-                    href="tel:+380677566376"
-                    className="block w-full py-4 px-6 rounded-2xl bg-white/5 border border-white/10 hover:bg-accent hover:border-accent hover:shadow-lg hover:shadow-accent/20 transition-all duration-300 font-bold text-sm uppercase tracking-wider text-white"
-                  >
-                    {service.buttonText}
-                  </a>
-                </div>
+              <div className="relative mb-6 h-16 w-16">
+                <Image
+                  src={service.image}
+                  alt=""
+                  fill
+                  className="object-contain"
+                  sizes="64px"
+                />
               </div>
-            </div>
+
+              <p className="mb-2 text-xs font-bold uppercase tracking-widest text-accent-bright lg:min-h-8">
+                {service.subtitle}
+              </p>
+              <h3 className="mb-3 text-xl font-bold text-white lg:min-h-14">{service.title}</h3>
+              <p className="mb-8 text-sm leading-relaxed text-muted">{service.description}</p>
+
+              <div className="mt-auto border-t border-line pt-6">
+                <p className="mb-5 text-3xl font-bold tracking-tight text-white">{service.price}</p>
+                <a
+                  href="tel:+380677566376"
+                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-line px-4 py-3.5 text-xs font-bold uppercase tracking-wide whitespace-nowrap text-white transition-all duration-300 group-hover:border-accent group-hover:bg-accent"
+                >
+                  {service.buttonText}
+                  <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </a>
+              </div>
+            </article>
           ))}
         </div>
       </div>

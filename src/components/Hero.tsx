@@ -1,73 +1,86 @@
-"use client";
-
 import Image from "next/image";
-import Link from "next/link";
+import { Phone, ArrowDown, MapPin } from "lucide-react";
+
+const facts = [
+  { value: "від 250 грн", label: "Терміновий ремонт" },
+  { value: "1 день", label: "Для безвідкладних ситуацій" },
+  { value: "Пн–Пт 9:00–18:00", label: "Графік роботи" },
+];
 
 export default function Hero() {
   return (
-    <section id="home" className="relative min-h-[100dvh] w-full flex items-center justify-center overflow-hidden">
-      {/* Background Image with Parallax-like effect */}
-      <div className="absolute inset-0 z-0">
+    <section
+      id="home"
+      className="relative isolate flex min-h-[100svh] w-full items-end overflow-hidden md:items-center"
+    >
+      <div className="absolute inset-0 -z-10">
         <Image
           src="/image/machine.jpg"
-          alt="Coffee Machine Background"
+          alt=""
           fill
-          className="object-cover opacity-70 scale-105 animate-pulse-slow"
           priority
+          sizes="100vw"
+          className="object-cover opacity-60"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/20 to-background"></div>
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_0%,rgba(0,0,0,0.6)_100%)]"></div>
+        <div className="absolute inset-0 bg-gradient-to-r from-background via-background/70 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-background/60" />
       </div>
 
-      {/* Content */}
-      <div className="relative z-10 container mx-auto px-4 text-center flex flex-col items-center justify-center h-full pt-20 pb-10">
-        <div className="p-6 md:p-12 rounded-3xl bg-black/20 backdrop-blur-sm border border-white/5 shadow-2xl max-w-5xl mx-auto relative overflow-hidden">
-
-          <h1 className="text-5xl md:text-8xl lg:text-9xl font-bold mb-8 tracking-tighter text-white drop-shadow-2xl">
-            SAECO <span className="text-accent">SERVICE</span>
-          </h1>
-
-          <p className="text-base md:text-2xl max-w-2xl mx-auto mb-10 text-gray-200 font-light leading-relaxed drop-shadow-md">
-            Професійний ремонт та обслуговування кавового обладнання.
-            <br className="hidden md:block" />
-            Ми повертаємо смак вашій каві.
+      <div className="container mx-auto px-4 md:px-6 pt-32 pb-12 md:pb-16">
+        <div className="max-w-3xl">
+          <p className="mb-6 flex items-center gap-3 text-xs font-bold uppercase tracking-[0.25em] text-accent-bright">
+            <span className="h-px w-8 bg-accent" aria-hidden="true" />
+            Сервісний центр · Хмельницький
           </p>
 
-          <div className="flex flex-col items-center gap-6 w-full mt-8">
-            <div className="flex flex-col sm:flex-row gap-6 justify-center w-full">
+          <h1 className="text-5xl font-bold leading-[1.05] tracking-tight text-white sm:text-6xl lg:text-7xl">
+            Ремонт кавомашин <span className="text-accent-bright">у Хмельницькому</span>
+          </h1>
 
-              <button
-                onClick={() => document.getElementById('services')?.scrollIntoView({ behavior: 'smooth' })}
-                className="group relative px-8 py-4 bg-secondary text-white rounded-full overflow-hidden transition-all hover:scale-105 hover:shadow-[0_0_40px_rgba(214,0,28,0.4)] w-full sm:w-auto"
-              >
-                <span className="text-lg font-bold uppercase tracking-wider">Наші послуги</span>
-              </button>
+          <p className="mt-6 max-w-xl text-lg leading-relaxed text-gray-300 md:text-xl">
+            Професійний ремонт та обслуговування кавового обладнання Saeco, DeLonghi,
+            Philips, Jura та інших брендів. Ми повертаємо смак вашій каві.
+          </p>
 
-              <button
-                onClick={() => document.getElementById('real-services')?.scrollIntoView({ behavior: 'smooth' })}
-                className="px-8 py-4 border border-accent/50 border-2 text-white rounded-full hover:bg-accent hover:border-accent transition-all text-lg font-medium uppercase tracking-wider backdrop-blur-md w-full sm:w-auto shadow-[0_0_20px_rgba(0,140,69,0.1)] hover:shadow-[0_0_30px_rgba(0,140,69,0.4)]"
-
-              >
-                Наш товар
-              </button>
-
-            </div>
-
-            <Link
-              href="https://maps.app.goo.gl/sG3cfGpuL8hFi9LP6"
-              target="_blank"
-              className="text-sm md:text-base text-gray-300 hover:text-white transition-colors border-b border-white/20 hover:border-white pb-1 mt-2"
+          <div className="mt-10 flex flex-col gap-4 sm:flex-row">
+            <a
+              href="tel:+380689070070"
+              className="inline-flex items-center justify-center gap-3 rounded-full bg-accent px-8 py-4 text-base font-bold uppercase tracking-wider text-white shadow-lg shadow-accent/25 transition-all hover:bg-accent-bright hover:shadow-accent/40"
             >
-              вул. Подільська, 171/1, Хмельницький
-            </Link>
+              <Phone className="h-5 w-5" aria-hidden="true" />
+              Подзвонити
+            </a>
+            <a
+              href="#services"
+              className="inline-flex items-center justify-center gap-3 rounded-full border border-white/25 px-8 py-4 text-base font-bold uppercase tracking-wider text-white transition-colors hover:border-white hover:bg-white/10"
+            >
+              Наші послуги
+              <ArrowDown className="h-5 w-5" aria-hidden="true" />
+            </a>
           </div>
-        </div>
-      </div>
 
-      {/* Scroll Indicator */}
-      <div className="absolute bottom-10 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 opacity-70 animate-bounce">
-        <span className="text-xs uppercase tracking-widest text-gray-400">Scroll</span>
-        <div className="w-px h-12 bg-gradient-to-b from-white to-transparent"></div>
+          <a
+            href="https://maps.app.goo.gl/sG3cfGpuL8hFi9LP6"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-6 inline-flex items-center gap-2 text-sm text-gray-300 transition-colors hover:text-white"
+          >
+            <MapPin className="h-4 w-4 text-accent-bright" aria-hidden="true" />
+            вул. Подільська, 171/1, Хмельницький
+          </a>
+        </div>
+
+        <dl className="mt-14 grid max-w-3xl grid-cols-1 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-3">
+          {facts.map((fact) => (
+            <div key={fact.label} className="bg-background/70 px-6 py-5 backdrop-blur-md">
+              <dt className="sr-only">{fact.label}</dt>
+              <dd className="text-xl font-bold text-white">{fact.value}</dd>
+              <p className="mt-1 text-sm text-muted" aria-hidden="true">
+                {fact.label}
+              </p>
+            </div>
+          ))}
+        </dl>
       </div>
     </section>
   );

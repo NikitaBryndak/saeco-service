@@ -3,132 +3,135 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Phone } from 'lucide-react';
+import { Phone } from "lucide-react";
 
+const NAV = [
+  { id: "services", label: "Послуги" },
+  { id: "real-services", label: "Товар" },
+  { id: "contact", label: "Контакти" },
+];
 
 export default function Header() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
-    const handleScroll = () => {
-      setScrolled(window.scrollY > 50);
-    };
-    window.addEventListener("scroll", handleScroll);
+    const handleScroll = () => setScrolled(window.scrollY > 24);
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  const toggleMenu = () => {
-    setIsMenuOpen(!isMenuOpen);
-  };
+  useEffect(() => {
+    document.body.style.overflow = isMenuOpen ? "hidden" : "";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [isMenuOpen]);
 
-  const scrollToSection = (id: string) => {
-    const element = document.getElementById(id);
-    if (element) {
-      element.scrollIntoView({ behavior: "smooth" });
-    }
-    setIsMenuOpen(false);
-  };
+  const closeMenu = () => setIsMenuOpen(false);
 
   return (
-    <header
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${scrolled ? "bg-black/80 backdrop-blur-md py-2" : "bg-transparent py-4"
+    <>
+      <header
+        className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+          scrolled || isMenuOpen
+            ? "bg-background/85 backdrop-blur-md border-b border-line py-2"
+            : "bg-transparent py-4"
         }`}
-    >
-      {/* Italian Flag Line */}
-      <div className="absolute bottom-0 left-0 w-full h-[2px] bg-gradient-to-r from-secondary via-white to-accent opacity-50"></div>
-
-      <div className="container mx-auto px-4 md:px-6">
-        <div className="flex items-center justify-between">
+      >
+        <div className="container mx-auto px-4 md:px-6 flex items-center justify-between">
           <Link
             href="/"
-            className="flex items-center gap-2"
-            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+            className="relative block h-12 w-40 md:h-14 md:w-48"
+            onClick={() => {
+              closeMenu();
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
           >
-            <div className="relative h-24 w-64">
-              <Image
-                src="/image/logo.png"
-                alt="Saeco Service Logo"
-                fill
-                className="object-contain"
-                priority
-                sizes="256px"
-              />
-            </div>
+            <Image
+              src="/image/logo.png"
+              alt="Saeco Service"
+              fill
+              className="object-contain object-left"
+              priority
+              sizes="192px"
+            />
           </Link>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-8">
-            {["contact"].map((item) => (
-              <button
-                key={item}
-                onClick={() => scrollToSection(item)}
-                className="text-sm uppercase tracking-widest font-medium hover:text-accent transition-colors relative group"
+          <nav className="hidden md:flex items-center gap-8" aria-label="Основна навігація">
+            {NAV.map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                className="relative group text-sm uppercase tracking-widest font-medium text-gray-200 hover:text-white transition-colors"
               >
-                {item === "home" ? "Головна" : item === "services" ? "Послуги" : "Контакти"}
-                <span className="absolute -bottom-1 left-0 w-0 h-0.5 bg-accent transition-all group-hover:w-full"></span>
-              </button>
+                {item.label}
+                <span className="absolute -bottom-1 left-0 h-0.5 w-0 bg-accent transition-all duration-300 group-hover:w-full" />
+              </a>
             ))}
             <a
               href="tel:+380689070070"
-              className="px-6 py-2 border border-white/20 rounded-full hover:bg-accent hover:border-accent transition-all duration-300 text-sm font-bold uppercase tracking-wider flex items-center gap-2"
+              className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-bold uppercase tracking-wider text-white transition-colors hover:bg-accent-bright"
             >
-              <Phone className="w-4 h-4" />
-              <span>Зв&apos;язатися</span>
+              <Phone className="w-4 h-4" aria-hidden="true" />
+              Зв&apos;язатися
             </a>
           </nav>
 
-          {/* Mobile Actions */}
-          <div className="flex items-center gap-4 md:hidden">
-            <a href="tel:+380689070070" className="text-accent hover:text-white transition-colors">
+          <div className="flex items-center gap-2 md:hidden">
+            <a
+              href="tel:+380689070070"
+              aria-label="Подзвонити"
+              className="p-2 text-accent-bright hover:text-white transition-colors"
+            >
               <Phone className="w-6 h-6" />
             </a>
-
-            {/* Mobile Menu Button */}
             <button
-              className="p-2 text-white focus:outline-none z-50"
-              onClick={toggleMenu}
-              aria-label="Toggle menu"
+              type="button"
+              className="p-2 text-white"
+              onClick={() => setIsMenuOpen((v) => !v)}
+              aria-label={isMenuOpen ? "Закрити меню" : "Відкрити меню"}
+              aria-expanded={isMenuOpen}
+              aria-controls="mobile-menu"
             >
-              <div className="w-6 h-5 relative flex flex-col justify-between">
-                <span
-                  className={`w-full h-0.5 bg-white transition-all duration-300 ${isMenuOpen ? "rotate-45 translate-y-2" : ""
-                    }`}
-                ></span>
-                <span
-                  className={`w-full h-0.5 bg-white transition-all duration-300 ${isMenuOpen ? "opacity-0" : ""
-                    }`}
-                ></span>
-                <span
-                  className={`w-full h-0.5 bg-white transition-all duration-300 ${isMenuOpen ? "-rotate-45 -translate-y-2.5" : ""
-                    }`}
-                ></span>
-              </div>
+              <span className="relative flex h-5 w-6 flex-col justify-between" aria-hidden="true">
+                <span className={`h-0.5 w-full bg-white transition-all duration-300 ${isMenuOpen ? "translate-y-[9px] rotate-45" : ""}`} />
+                <span className={`h-0.5 w-full bg-white transition-opacity duration-300 ${isMenuOpen ? "opacity-0" : ""}`} />
+                <span className={`h-0.5 w-full bg-white transition-all duration-300 ${isMenuOpen ? "-translate-y-[9px] -rotate-45" : ""}`} />
+              </span>
             </button>
           </div>
         </div>
-      </div>
-      {/* Mobile Menu Overlay */}
+      </header>
+
+      {/* Mobile menu: kept outside <header> so the header's backdrop-filter doesn't clip this fixed layer */}
       <div
-        className={`fixed inset-0 bg-black/90 backdrop-blur-2xl z-40 transition-transform duration-500 md:hidden flex flex-col items-center justify-center gap-8 ${isMenuOpen ? "translate-x-0" : "translate-x-full"
-          }`}
+        id="mobile-menu"
+        inert={!isMenuOpen}
+        aria-hidden={!isMenuOpen}
+        className={`fixed inset-0 z-40 flex flex-col items-center justify-center gap-8 bg-background/95 backdrop-blur-2xl transition-opacity duration-300 md:hidden ${
+          isMenuOpen ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
       >
-        {["home", "services", "contact"].map((item) => (
-          <button
-            key={item}
-            onClick={() => scrollToSection(item)}
-            className="text-3xl font-light uppercase tracking-widest hover:text-accent transition-colors"
+        {NAV.map((item) => (
+          <a
+            key={item.id}
+            href={`#${item.id}`}
+            onClick={closeMenu}
+            className="text-3xl font-light uppercase tracking-widest text-white hover:text-accent-bright transition-colors"
           >
-            {item === "home" ? "Головна" : item === "services" ? "Послуги" : "Контакти"}
-          </button>
+            {item.label}
+          </a>
         ))}
         <a
           href="tel:+380689070070"
-          className="mt-8 px-10 py-4 bg-accent rounded-full text-xl font-bold uppercase tracking-wider shadow-lg shadow-accent/20"
+          className="mt-6 inline-flex items-center gap-3 rounded-full bg-accent px-10 py-4 text-lg font-bold uppercase tracking-wider text-white"
         >
+          <Phone className="w-5 h-5" aria-hidden="true" />
           Подзвонити
         </a>
       </div>
-    </header>
+    </>
   );
 }
