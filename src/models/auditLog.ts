@@ -1,7 +1,7 @@
 import mongoose, { Schema } from "mongoose";
 import { randomUUID } from "node:crypto";
 
-export const ENTITY_TYPES = ["user", "auth", "role", "repair-job", "notification", "system"] as const;
+export const ENTITY_TYPES = ["user", "auth", "role", "repair-job", "notification", "system", "catalog-item"] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
 
 const auditLogSchema = new Schema(
