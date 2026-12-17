@@ -1,36 +1,26 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Saeco Service
 
-## Getting Started
+Website and back office for a coffee-machine repair shop in Khmelnytskyi: public site, repair requests with online tracking, and role-based staff and client areas (manager, master, client, admin). Next.js 16, MongoDB (Mongoose), next-auth, Tailwind v4.
 
-First, run the development server:
+Docs: [`docs/backend-design.md`](docs/backend-design.md) (domain and permissions), [`docs/implementation-plan.md`](docs/implementation-plan.md) (plan), [`docs/implementation-status.md`](docs/implementation-status.md) (what is built and verified).
+
+## Run locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local        # fill NEXTAUTH_SECRET; see the file for the rest
+npm run db:dev                    # local MongoDB replica set; copy the printed MONGODB_URI into .env.local
+npm run seed                      # system roles; add SEED_ADMIN_PHONE / SEED_ADMIN_PASSWORD to create the first admin
+npx tsx scripts/seed-demo.mts     # optional, dev only: one demo user per role (password demo-password-1)
+npm run dev -- --webpack          # --webpack is needed on Windows without symlink privilege; elsewhere plain `npm run dev` works
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Without Kyivstar credentials, SMS texts (OTP codes, activation links) are printed to the server log.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Checks
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm test             # vitest with an in-memory MongoDB replica set (first run downloads mongod)
+npm run typecheck
+npm run lint
+```

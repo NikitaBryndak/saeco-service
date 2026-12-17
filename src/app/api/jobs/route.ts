@@ -1,0 +1,46 @@
+import type { NextRequest } from "next/server";
+import { z } from "zod";
+import { jsonResponse, parseBody, parseWith } from "@/lib/api-validation";
+import { requireAccess } from "@/lib/guards";
+import { walkInSchema } from "@/lib/repair/schemas";
+import { createWalkIn, listJobs } from "@/lib/repair/service";
+import { handleError } from "@/lib/repair/http";
+import { REPAIR_STATUSES } from "@/config/repair";
+import { FOCUSES, SORTS } from "@/lib/repair/filters";
+
+const ALL_JOB_SCOPES = ["front-jobs", "workshop-queue", "my-orders"] as const;
+
+const listQuerySchema = z.object({
+    status: z.enum(REPAIR_STATUSES).optional(),
+    q: z.string().max(80).optional(),
+    scope: z.enum(["open", "all", "archive"]).optional(),
+    focus: z.enum(FOCUSES).optional(),
+    sort: z.enum(SORTS).optional(),
+    page: z.coerce.number().int().min(1).max(10_000).optional().default(1),
+    limit: z.coerce.number().int().min(1).max(100).optional().default(30),
+});
+
+export async function GET(req: NextRequest) {
+    try {
+        const access = await requireAccess(req, { scopes: ALL_JOB_SCOPES, area: "jobs" });
+        if (!access.ok) return access.response;
+        const query = parseWith(listQuerySchema, Object.fromEntries(new URL(req.url).searchParams));
+        if (!query.ok) return query.response;
+        return jsonResponse(await listJobs(access.actor, query.data));
+    } catch (error) {
+        return handleError(error);
+    }
+}
+
+/** Manager registers a walk-in / phone customer (job starts as "received"). */
+export async function POST(req: NextRequest) {
+    try {
+        const access = await requireAccess(req, { scopes: ["front-jobs"], area: "jobs" });
+        if (!access.ok) return access.response;
+        const body = await parseBody(req, walkInSchema);
+        if (!body.ok) return body.response;
+        return jsonResponse(await createWalkIn(access.actor, body.data, { baseUrl: process.env.NEXTAUTH_URL }), 201);
+    } catch (error) {
+        return handleError(error);
+    }
+}

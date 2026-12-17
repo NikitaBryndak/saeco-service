@@ -1,0 +1,164 @@
+import mongoose, { Schema } from "mongoose";
+import { ACCESSORIES, CANCELLATION_KINDS, FAULT_CATEGORIES, JOB_SOURCES, QUOTE_LINE_KINDS, REPAIR_STATUSES, URGENCIES, type Accessory, type FaultCategory, type RepairStatus, type Urgency, type JobSource, type ApprovalChannel, type CancellationKind } from "@/config/repair";
+import type { QuoteLine } from "@/lib/repair/quote";
+
+export interface IQuote {
+    version: number;
+    lines: QuoteLine[];
+    discountPercent: number;
+    subtotalKop: number;
+    discountKop: number;
+    totalKop: number;
+    clientNote: string;
+    issuedAt: Date;
+    issuedBy: string;
+    issuedByName: string;
+    validUntil: Date;
+    approvedVersion?: number;
+    approvedAt?: Date;
+    approvedBy?: string;
+    approvalChannel?: ApprovalChannel;
+}
+
+export interface ICancellation {
+    kind: CancellationKind;
+    reason: string;
+    at: Date;
+    by: string;
+    byName: string;
+    channel?: ApprovalChannel;
+}
+
+export interface IServiceJob {
+    number: string;
+    publicToken: string;
+    source: JobSource;
+    clientName: string;
+    clientPhone: string;
+    description: string;
+    device: { brand: string; model: string; serial: string };
+    urgency: Urgency;
+    faultCategory: FaultCategory | "";
+    accessories: Accessory[];
+    status: RepairStatus;
+    assignedMaster: string | null;
+    assignedMasterName: string;
+    diagnosis: string;
+    proposedLines: QuoteLine[];
+    quote: IQuote | null;
+    intakeNote?: string;
+    partNote?: string;
+    labourMinutes?: number;
+    workNote?: string;
+    qaRejectReason?: string;
+    handoverNote?: string;
+    cancellation: ICancellation | null;
+    slaDueAt?: Date;
+    receivedAt?: Date;
+    receivedBy?: string;
+    repairStartedAt?: Date;
+    readyAt?: Date;
+    paidAt?: Date;
+    closedAt?: Date;
+    createdBy: string;
+    /** Optimistic-concurrency counter, bumped on every transition. */
+    version: number;
+    createdAt: Date;
+    updatedAt: Date;
+}
+
+const lineSchema = new Schema(
+    {
+        kind: { type: String, enum: QUOTE_LINE_KINDS, required: true },
+        label: { type: String, required: true },
+        quantity: { type: Number, required: true },
+        unitKop: { type: Number, required: true },
+    },
+    { _id: false },
+);
+
+const quoteSchema = new Schema(
+    {
+        version: { type: Number, required: true },
+        lines: { type: [lineSchema], default: [] },
+        discountPercent: { type: Number, default: 0 },
+        subtotalKop: { type: Number, required: true },
+        discountKop: { type: Number, required: true },
+        totalKop: { type: Number, required: true },
+        clientNote: { type: String, default: "" },
+        issuedAt: { type: Date, required: true },
+        issuedBy: { type: String, required: true },
+        issuedByName: { type: String, default: "" },
+        validUntil: { type: Date, required: true },
+        approvedVersion: Number,
+        approvedAt: Date,
+        approvedBy: String,
+        approvalChannel: String,
+    },
+    { _id: false },
+);
+
+const cancellationSchema = new Schema(
+    {
+        kind: { type: String, enum: CANCELLATION_KINDS, required: true },
+        reason: { type: String, default: "" },
+        at: { type: Date, required: true },
+        by: { type: String, required: true },
+        byName: { type: String, default: "" },
+        channel: String,
+    },
+    { _id: false },
+);
+
+const serviceJobSchema = new Schema(
+    {
+        number: { type: String, required: true, unique: true },
+        publicToken: { type: String, required: true, unique: true },
+        source: { type: String, enum: JOB_SOURCES, default: "web" },
+        clientName: { type: String, required: true },
+        clientPhone: { type: String, required: true, index: true },
+        description: { type: String, required: true },
+        device: {
+            brand: { type: String, default: "" },
+            model: { type: String, default: "" },
+            serial: { type: String, default: "" },
+        },
+        urgency: { type: String, enum: URGENCIES, default: "normal" },
+        faultCategory: { type: String, enum: [...FAULT_CATEGORIES, ""], default: "" },
+        accessories: { type: [{ type: String, enum: ACCESSORIES }], default: [] },
+        status: { type: String, enum: REPAIR_STATUSES, required: true, default: "pool" },
+        assignedMaster: { type: String, default: null },
+        assignedMasterName: { type: String, default: "" },
+        diagnosis: { type: String, default: "" },
+        proposedLines: { type: [lineSchema], default: [] },
+        quote: { type: quoteSchema, default: null },
+        intakeNote: String,
+        partNote: String,
+        labourMinutes: Number,
+        workNote: String,
+        qaRejectReason: String,
+        handoverNote: String,
+        cancellation: { type: cancellationSchema, default: null },
+        slaDueAt: Date,
+        receivedAt: Date,
+        receivedBy: String,
+        repairStartedAt: Date,
+        readyAt: Date,
+        paidAt: Date,
+        closedAt: Date,
+        createdBy: { type: String, default: "public" },
+        version: { type: Number, default: 0 },
+    },
+    { timestamps: true, minimize: false },
+);
+
+serviceJobSchema.index({ status: 1, createdAt: -1 });
+serviceJobSchema.index({ assignedMaster: 1, status: 1 });
+serviceJobSchema.index({ clientPhone: 1, createdAt: -1 });
+serviceJobSchema.index({ slaDueAt: 1 }, { sparse: true });
+serviceJobSchema.index({ "device.serial": 1 }, { sparse: true });
+serviceJobSchema.index({ urgency: -1, updatedAt: 1 });
+serviceJobSchema.index({ closedAt: -1 }, { sparse: true });
+
+const ServiceJob = (mongoose.models.ServiceJob as mongoose.Model<IServiceJob>) || mongoose.model<IServiceJob>("ServiceJob", serviceJobSchema);
+export default ServiceJob;

@@ -1,11 +1,20 @@
 import type { Metadata } from "next";
-import { Sofia_Sans } from "next/font/google";
+import { Sofia_Sans, Unbounded } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
+import "./cabinet.css";
 
 const sofiaSans = Sofia_Sans({
   subsets: ["cyrillic", "latin"],
   variable: "--font-sofia-sans",
+  display: "swap",
+});
+
+// Display face for cabinet headings and big numbers (Cyrillic-capable).
+const unbounded = Unbounded({
+  subsets: ["cyrillic", "latin"],
+  variable: "--font-display",
+  weight: ["500", "600"],
   display: "swap",
 });
 
@@ -84,7 +93,7 @@ export default function RootLayout({
   return (
     <html lang="uk">
       <body
-        className={`${sofiaSans.variable} antialiased`}
+        className={`${sofiaSans.variable} ${unbounded.variable} antialiased`}
       >
         <script
           type="application/ld+json"

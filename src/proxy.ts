@@ -1,0 +1,31 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { getToken } from "next-auth/jwt";
+import { findPageForPath, homePathFor } from "@/config/access";
+
+/**
+ * Gate for the logged-in area (Next 16 "proxy", formerly middleware). It reads only the signed session token — no DB hit.
+ * - No session, or a deactivated account → /login with a callback.
+ * - A catalog page the role does not grant → the user's own home page (or "/").
+ * Paths outside the catalog (/dashboard root, job detail pages) are open to any authenticated user; ownership and
+ * scopes are enforced again by the API guards, so this is a convenience layer, never the only check.
+ */
+export async function proxy(req: NextRequest) {
+    const { pathname, search } = req.nextUrl;
+    const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+
+    if (!token || token.disabled) {
+        const callback = encodeURIComponent(pathname + search);
+        return NextResponse.redirect(new URL(`/login?callbackUrl=${callback}`, req.url));
+    }
+
+    const allowedPages = (token.allowedPages as string[] | undefined) ?? [];
+    const page = findPageForPath(pathname);
+    if (page && !allowedPages.includes(page.slug)) {
+        const home = homePathFor(allowedPages);
+        const target = home === pathname || home === "/" ? "/" : home;
+        return NextResponse.redirect(new URL(target, req.url));
+    }
+    return NextResponse.next();
+}
+
+export const config = { matcher: ["/dashboard", "/dashboard/:path*"] };
