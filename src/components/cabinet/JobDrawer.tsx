@@ -9,6 +9,7 @@ import { formatKop } from "@/shared/money";
 import { timeAgo } from "@/lib/format";
 import { ACCESSORY_LABELS, BALL_LABELS, FAULT_LABELS, QUOTE_LINE_LABELS, URGENCY_LABELS, type Accessory, type FaultCategory } from "@/config/repair";
 import { ActionButtons, ActionForm } from "@/components/cabinet/Actions";
+import IntakeAgeChip from "@/components/cabinet/IntakeAgeChip";
 import PhotosTab from "@/components/cabinet/PhotosTab";
 import { Skeleton, Stepper, StatusChip } from "@/components/cabinet/ui";
 import { useToast } from "@/components/cabinet/Toasts";
@@ -123,6 +124,8 @@ function Overview({ d, mode }: { d: Detail; mode: BoardMode }) {
                 {d.clientName && mode !== "client" && <><dt>Клієнт</dt><dd>{d.clientName}{d.clientPhone && <> · <a href={`tel:${d.clientPhone}`} className="soft" style={{ textDecoration: "underline" }}><Phone size={13} style={{ display: "inline", verticalAlign: "-2px" }} aria-hidden="true" /> {d.clientPhone}</a></>}</dd></>}
                 {d.assignedMasterName && mode !== "client" && <><dt>Майстер</dt><dd>{d.assignedMasterName}</dd></>}
                 <dt>Терміновість</dt><dd>{URGENCY_LABELS[d.urgency]}{d.slaDueAt ? <span className="mute"> · до {formatDateTime(d.slaDueAt)}</span> : null}</dd>
+                {mode !== "client" && d.intakeAge && <><dt>Від приймання</dt><dd><IntakeAgeChip age={d.intakeAge} /></dd></>}
+                {mode !== "client" && d.receivedAt && <><dt>Прийнято</dt><dd><time dateTime={d.receivedAt}>{formatDateTime(d.receivedAt)}</time></dd></>}
                 {d.intakeNote && <><dt>При прийманні</dt><dd>{d.intakeNote}</dd></>}
                 {d.diagnosis && <><dt>Діагноз</dt><dd>{d.diagnosis}</dd></>}
                 {d.partNote && <><dt>Запчастина</dt><dd>{d.partNote}</dd></>}

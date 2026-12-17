@@ -44,6 +44,7 @@ export const walkInSchema = z.object({
     accessories: accessoriesField.optional(),
     source: z.enum(["walk_in", "phone"]).optional(),
     sendActivationLink: z.boolean().optional(),
+    idempotencyKey: z.uuid().toLowerCase().optional(),
 });
 
 const version = z.number({ error: "Вкажіть версію кошторису" }).int().min(1);

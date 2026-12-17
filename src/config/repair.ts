@@ -114,6 +114,9 @@ export const MASTER_ACTIVE_STATUSES: readonly RepairStatus[] = ["diagnosing", "q
 /** A quote the client has not answered for this long is flagged for a follow-up call. */
 export const QUOTE_FOLLOW_UP_HOURS = 24;
 
+/** Draft workshop thresholds for physical intake age, independent of the urgent SLA. */
+export const INTAKE_AGE_POLICY = { timeZone: "Europe/Kyiv", amberDays: 3, redDays: 5 } as const;
+
 export const ATTACHMENT_LIMITS = {
     maxBytes: 4_000_000, // Vercel caps request bodies at ~4.5 MB; the browser downsizes photos before upload
     maxPerJob: 12,

@@ -19,3 +19,11 @@ export async function nextCounterValue(name: string): Promise<number> {
     const doc = await Counter.findOneAndUpdate({ name }, { $inc: { value: 1 } }, { new: true, upsert: true, setDefaultsOnInsert: true }).lean();
     return doc!.value;
 }
+
+/** Migration primitive only (no runtime caller). Floor is the last occupied value, not the next one. */
+export async function raiseCounterFloor(name: string, floor: number, session?: mongoose.ClientSession): Promise<void> {
+    if (!Number.isSafeInteger(floor) || floor < 0 || floor >= Number.MAX_SAFE_INTEGER) {
+        throw new RangeError("Counter floor must leave room for the next safe integer");
+    }
+    await Counter.updateOne({ name }, { $max: { value: floor } }, { upsert: true, setDefaultsOnInsert: false, session });
+}

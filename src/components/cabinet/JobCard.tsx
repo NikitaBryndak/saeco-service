@@ -7,6 +7,7 @@ import { timeAgo } from "@/lib/format";
 import { formatKop } from "@/shared/money";
 import { FAULT_LABELS, type FaultCategory } from "@/config/repair";
 import { StatusChip } from "@/components/cabinet/ui";
+import IntakeAgeChip from "@/components/cabinet/IntakeAgeChip";
 import { useToast } from "@/components/cabinet/Toasts";
 import type { BoardMode, ListItem } from "@/components/cabinet/types";
 import type { MasterLoad } from "@/lib/repair/stats";
@@ -33,6 +34,7 @@ export default function JobCard({ job, mode, selected, masters, onOpen, onChange
                 {job.overdue && <span className="chip bad">Прострочено</span>}
                 {job.followUp && <span className="chip warn">Нагадати</span>}
                 {job.urgency === "urgent" && !job.overdue && <span className="chip ac">Терміново</span>}
+                {mode !== "client" && job.intakeAge && <IntakeAgeChip age={job.intakeAge} />}
                 <span className="sp mute nw" style={{ fontSize: 12.5 }} title={job.updatedAt}><Clock size={12} style={{ display: "inline", verticalAlign: "-1px" }} aria-hidden="true" /> {timeAgo(job.updatedAt)}</span>
             </div>
             <div className="d">{device}{mode !== "client" && <span className="mute" style={{ fontWeight: 500 }}> · {job.clientName}</span>}</div>

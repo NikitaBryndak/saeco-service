@@ -4,7 +4,7 @@ import type { IServiceJob, IQuote } from "@/models/serviceJob";
 import type { IJobEvent } from "@/models/jobEvent";
 import type { ActionName } from "@/lib/repair/schemas";
 import type { RepairActor } from "@/lib/repair/rules";
-import { clientStepIndex, hoursSince, isOverdue, needsFollowUp, nextStep } from "@/lib/repair/flow";
+import { clientStepIndex, hoursSince, isOverdue, needsFollowUp, nextStep, physicalIntakeAge } from "@/lib/repair/flow";
 
 /**
  * Serializers: the ONLY place job data is shaped for a response. Each audience has an explicit allowlist,
@@ -15,6 +15,9 @@ export type JobDoc = IServiceJob & { _id: mongoose.Types.ObjectId };
 export type EventDoc = Pick<IJobEvent, "at" | "kind" | "byName" | "byRole" | "byPhone" | "text" | "publicLabel" | "fromStatus" | "toStatus">;
 
 const flowOf = (job: IServiceJob) => ({ status: job.status, assignedMaster: job.assignedMaster ?? null, cancelled: !!job.cancellation, hasDiagnosis: job.diagnosis.trim().length > 0 });
+const intakeAgeOf = (job: IServiceJob, now: Date) => physicalIntakeAge({
+    status: job.status, cancelled: !!job.cancellation, receivedAt: job.receivedAt, closedAt: job.closedAt,
+}, now);
 
 export const statusLabelOf = (job: Pick<IServiceJob, "status" | "cancellation">): string =>
     job.cancellation ? (job.cancellation.kind === "declined" ? "Кошторис відхилено" : "Скасовано") : STATUS_LABELS[job.status];
@@ -66,7 +69,7 @@ export function trackView(job: JobDoc, events: readonly EventDoc[], actions: rea
 }
 
 /** Staff view. The client's phone is shown only to roles that manage jobs (front scope), never to the workshop. */
-export function staffView(job: JobDoc, events: readonly EventDoc[], actor: RepairActor, actions: readonly ActionName[]) {
+export function staffView(job: JobDoc, events: readonly EventDoc[], actor: RepairActor, actions: readonly ActionName[], now = new Date()) {
     const showClientPhone = actor.scopes.includes("front-jobs");
     return {
         id: job._id.toString(),
@@ -95,6 +98,7 @@ export function staffView(job: JobDoc, events: readonly EventDoc[], actor: Repai
         cancellation: job.cancellation,
         slaDueAt: job.slaDueAt ?? null,
         receivedAt: job.receivedAt ?? null,
+        intakeAge: intakeAgeOf(job, now),
         readyAt: job.readyAt ?? null,
         createdAt: job.createdAt,
         updatedAt: job.updatedAt,
@@ -105,6 +109,7 @@ export function staffView(job: JobDoc, events: readonly EventDoc[], actor: Repai
 
 export function listItem(job: JobDoc, actor: RepairActor, now: Date) {
     const front = actor.scopes.includes("front-jobs");
+    const staff = front || actor.scopes.includes("workshop-queue");
     const aging = { status: job.status, urgency: job.urgency, updatedAt: job.updatedAt, slaDueAt: job.slaDueAt ?? null, cancelled: !!job.cancellation };
     const next = nextStep(flowOf(job));
     return {
@@ -118,7 +123,7 @@ export function listItem(job: JobDoc, actor: RepairActor, now: Date) {
         clientName: job.clientName,
         ...(front ? { clientPhone: job.clientPhone } : {}),
         // staff names are never shown to clients
-        ...(actor.scopes.includes("front-jobs") || actor.scopes.includes("workshop-queue") ? { assignedMasterName: job.assignedMasterName } : {}),
+        ...(staff ? { assignedMasterName: job.assignedMasterName, intakeAge: intakeAgeOf(job, now) } : {}),
         totalKop: job.quote?.totalKop ?? null,
         overdue: isOverdue(aging, now),
         followUp: needsFollowUp(aging, now),
