@@ -1,4 +1,5 @@
 import type { Ball, RepairStatus } from "@/config/repair";
+import type { IntakeAge } from "@/lib/repair/flow";
 
 /** Shapes returned by /api/jobs* (list item, staff detail, client detail). Optional fields exist only for some audiences. */
 export interface Device { brand: string; model: string; serial?: string }
@@ -7,6 +8,7 @@ export interface ListItem {
     id: string; number: string; status: RepairStatus; statusLabel: string; cancelled: boolean; urgency: "normal" | "urgent";
     device: Device; clientName: string; clientPhone?: string; assignedMasterName?: string; totalKop: number | null;
     overdue: boolean; followUp: boolean; next: Next; idleHours: number; slaDueAt: string | null; faultCategory: string; step: number;
+    intakeAge?: IntakeAge | null;
     createdAt: string; updatedAt: string;
 }
 export interface Line { kind: "labour" | "part" | "other"; label: string; quantity: number; unitKop: number }
@@ -20,7 +22,8 @@ export interface Detail {
     faultCategory?: string; accessories?: string[]; next?: Next; step?: number; source?: string;
     clientName?: string; clientPhone?: string; assignedMaster?: string | null; assignedMasterName?: string; diagnosis?: string; proposedLines?: Line[];
     quote: Quote | null; intakeNote?: string; partNote?: string; workNote?: string; labourMinutes?: number | null; qaRejectReason?: string;
-    slaDueAt?: string | null; createdAt: string; updatedAt: string;
+    slaDueAt?: string | null; receivedAt?: string | null; intakeAge?: IntakeAge | null; createdAt: string; updatedAt: string;
+    benchStartedAt?: string | null;
     cancellation?: { kind: string; reason?: string } | null; cancelled?: { kind: string } | null;
     actions: string[]; timeline: TimelineItem[];
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { ACTION_NAMES, availableActions, evaluateAction, isClientOf, type EvalContext, type JobState, type RepairActor } from "@/lib/repair/rules";
 import type { ActionInput, ActionName } from "@/lib/repair/schemas";
+import { actionSchema } from "@/lib/repair/schemas";
 import { REPAIR_STATUSES, MANAGER_DISCOUNT_CAP_PERCENT, type RepairStatus } from "@/config/repair";
 
 const NOW = new Date("2026-03-04T10:00:00Z"); // a Wednesday
@@ -13,6 +14,7 @@ const actors = {
     otherClient: { phone: "+380670000007", name: "Інший клієнт", role: "client", scopes: ["my-orders"] },
     token: { phone: "", name: "Клієнт (посилання)", role: "client", scopes: ["my-orders"], via: "token" },
     manager: { phone: "+380670000002", name: "Ольга", role: "manager", scopes: ["front-jobs"] },
+    director: { phone: "+380670000012", name: "Директор", role: "director", scopes: ["director-ops"] },
     master: { phone: MASTER, name: "Петро", role: "master", scopes: ["workshop-queue"] },
     otherMaster: { phone: "+380670000005", name: "Андрій", role: "master", scopes: ["workshop-queue"] },
     admin: { phone: "+380670000001", name: "Адмін", role: "admin", scopes: ["my-orders", "front-jobs", "workshop-queue", "users", "audit-log"] },
@@ -44,6 +46,7 @@ const payloads: Record<ActionName, (who: Who) => ActionInput> = {
     register: () => ({ action: "register", device: { brand: "Saeco", model: "Xelsis", serial: "" } }),
     claim: () => ({ action: "claim" }),
     assign: () => ({ action: "assign", masterPhone: MASTER }),
+    start_bench: () => ({ action: "start_bench" }),
     submit_findings: () => ({ action: "submit_findings", diagnosis: "Насос не качає воду" }),
     issue_quote: () => ({ action: "issue_quote", lines, discountPercent: 0 }),
     approve_quote: (who) => ({ action: "approve_quote", version: 1, ...(who === "manager" || who === "admin" ? { channel: "phone" as const } : {}) }),
@@ -68,6 +71,7 @@ const EXPECTED: Record<ActionName, { who: Who[]; from: RepairStatus[] }> = {
     register: { who: ["manager", "admin"], from: ["pool"] },
     claim: { who: ["master", "otherMaster", "admin"], from: ["received"] },
     assign: { who: ["manager", "admin"], from: ["received", "diagnosing"] },
+    start_bench: { who: ["master"], from: ["diagnosing"] },
     submit_findings: { who: ["master", "admin"], from: ["diagnosing"] },
     issue_quote: { who: ["manager", "admin"], from: ["diagnosing", "quoted"] },
     approve_quote: { who: ["client", "token", "manager", "admin"], from: ["quoted"] },
@@ -85,17 +89,56 @@ const EXPECTED: Record<ActionName, { who: Who[]; from: RepairStatus[] }> = {
 };
 
 describe("permission matrix: every actor × every action × every status", () => {
-    for (const action of ACTION_NAMES.filter((a) => a !== "undo_cancel")) {
+    it("covers exactly the actions implemented by the state machine", () => {
+        expect([...ACTION_NAMES].sort()).toEqual(Object.keys(EXPECTED).sort());
+    });
+    for (const action of (Object.keys(EXPECTED) as ActionName[]).filter((a) => a !== "undo_cancel")) {
         for (const status of REPAIR_STATUSES) {
             for (const who of Object.keys(actors) as Who[]) {
                 const shouldPass = EXPECTED[action].who.includes(who) && EXPECTED[action].from.includes(status);
                 it(`${who} ${shouldPass ? "CAN" : "cannot"} ${action} on ${status}`, () => {
-                    const result = evaluateAction(job(status), payloads[action](who), actors[who], ctx({ master: { phone: MASTER, name: "Петро" } }));
+                    const state = job(status, action === "start_bench" ? { hasDiagnosis: false } : {});
+                    if (action === "start_bench") expect(availableActions(state, actors[who]).includes(action)).toBe(shouldPass);
+                    const result = evaluateAction(state, payloads[action](who), actors[who], ctx({ master: { phone: MASTER, name: "Петро" } }));
                     expect(result.ok, result.ok ? "" : `${result.code}: ${result.message}`).toBe(shouldPass);
                 });
             }
         }
     }
+});
+
+describe("start_bench", () => {
+    const input = { action: "start_bench" } as const;
+    const awaiting = job("diagnosing", { hasDiagnosis: false });
+
+    it("accepts an action with no client-supplied timestamp or assignee", () => {
+        expect(actionSchema.parse(input)).toEqual(input);
+        expect(actionSchema.parse({ ...input, benchStartedAt: NOW, assignedMaster: MASTER })).toEqual(input);
+    });
+
+    it("records only the first diagnostic milestone and an internal event", () => {
+        expect(evaluateAction(awaiting, input, actors.master, ctx())).toEqual({
+            ok: true,
+            plan: { to: "diagnosing", set: { benchStartedAt: NOW }, unset: [], event: {
+                kind: "start_bench", text: expect.any(String), publicLabel: null, data: {},
+            } },
+        });
+    });
+
+    it.each([
+        [awaiting, actors.admin, false, 403, "not_assigned"],
+        [{ ...awaiting, assignedMaster: null }, actors.admin, false, 403, "not_assigned"],
+        [{ ...awaiting, assignedMaster: actors.admin.phone }, actors.admin, true, null, null],
+        [awaiting, { ...actors.master, via: "token" }, false, 403, "forbidden"],
+        [awaiting, { ...actors.master, scopes: [] }, false, 403, "forbidden"],
+        [{ ...awaiting, hasDiagnosis: true }, actors.master, false, 409, "findings_already_recorded"],
+        [{ ...awaiting, benchStartedAt: NOW }, actors.master, false, 409, "bench_already_started"],
+        [{ ...awaiting, cancelled: true }, actors.master, false, 409, "cancelled"],
+    ] satisfies [JobState, RepairActor, boolean, number | null, string | null][])("keeps eligibility and evaluation aligned (%#)", (state, actor, ok, status, code) => {
+        expect(availableActions(state, actor).includes(input.action)).toBe(ok);
+        const result = evaluateAction(state, input, actor, ctx());
+        expect(result).toMatchObject(ok ? { ok } : { ok, status, code });
+    });
 });
 
 describe("a cancelled job is frozen", () => {

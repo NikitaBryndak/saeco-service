@@ -17,7 +17,7 @@ export interface AuditParams {
 }
 
 /** Log an audit event. Never throws: an audit failure must not break the business operation (it is reported to the console). */
-export async function logAudit(params: AuditParams): Promise<void> {
+export async function logAudit(params: AuditParams, options?: { redactLogs?: boolean }): Promise<void> {
     try {
         await connectToDatabase();
         const details = Object.fromEntries(Object.entries(params.details ?? {}).filter(([, v]) => v !== undefined));
@@ -36,6 +36,7 @@ export async function logAudit(params: AuditParams): Promise<void> {
             userAgent: params.userAgent ?? "",
         });
     } catch (err) {
-        console.error("[audit] Failed to log:", params.action, err);
+        if (options?.redactLogs) console.error("[audit] Failed to write event");
+        else console.error("[audit] Failed to log:", params.action, err);
     }
 }

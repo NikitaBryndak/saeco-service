@@ -15,6 +15,8 @@ export interface AccessGroup {
     pages: AccessPage[];
 }
 
+export const DIRECTOR_SCOPE = "director-ops";
+
 export const ACCESS_GROUPS: AccessGroup[] = [
     {
         slug: "client",
@@ -30,6 +32,11 @@ export const ACCESS_GROUPS: AccessGroup[] = [
         slug: "workshop",
         label: "Майстерня",
         pages: [{ slug: "workshop-queue", label: "Черга майстра", paths: ["/dashboard/workshop"] }],
+    },
+    {
+        slug: "director",
+        label: "Операції",
+        pages: [{ slug: DIRECTOR_SCOPE, label: "Черга пристроїв", paths: ["/dashboard/director"] }],
     },
     {
         slug: "admin",

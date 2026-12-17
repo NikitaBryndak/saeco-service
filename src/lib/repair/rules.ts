@@ -28,6 +28,7 @@ export interface JobState {
     clientPhone: string;
     cancelled: boolean;
     hasDiagnosis: boolean;
+    benchStartedAt?: Date | null;
     quote: { version: number; validUntil: Date } | null;
 }
 
@@ -37,7 +38,7 @@ export interface EvalContext {
     master?: { phone: string; name: string } | null;
 }
 
-export type ErrorCode = "cancelled" | "forbidden" | "wrong_status" | "not_assigned" | "already_assigned" | "stale_quote" | "quote_expired" | "discount_cap" | "no_diagnosis" | "invalid_master" | "channel_required" | "not_cancelled";
+export type ErrorCode = "cancelled" | "forbidden" | "wrong_status" | "not_assigned" | "already_assigned" | "stale_quote" | "quote_expired" | "discount_cap" | "no_diagnosis" | "invalid_master" | "channel_required" | "not_cancelled" | "bench_already_started" | "findings_already_recorded";
 
 export interface Failure {
     ok: false;
@@ -68,6 +69,7 @@ export const RULES: Record<ActionName, Rule> = {
     register: { scopes: ["front-jobs"], from: ["pool"] },
     claim: { scopes: ["workshop-queue"], from: ["received"] },
     assign: { scopes: ["front-jobs"], from: ["received", "diagnosing"] },
+    start_bench: { scopes: ["workshop-queue"], from: ["diagnosing"] },
     submit_findings: { scopes: ["workshop-queue"], from: ["diagnosing"], owner: "master" },
     issue_quote: { scopes: ["front-jobs"], from: ["diagnosing", "quoted"] },
     approve_quote: { scopes: ["my-orders", "front-jobs"], from: ["quoted"], owner: "client" },
@@ -101,9 +103,18 @@ function checkAccess(job: JobState, name: ActionName, actor: RepairActor): Failu
     const rule = RULES[name];
     if (job.cancelled && name !== "undo_cancel") return fail(409, "cancelled", "Заявку скасовано.");
     if (!hasScope(actor, rule.scopes) || (rule.adminOnly && !isAdmin(actor))) return fail(403, "forbidden", "Недостатньо прав для цієї дії.");
+    if (name === "start_bench") {
+        if (actor.via === "token") return fail(403, "forbidden", "Недостатньо прав для цієї дії.");
+        // Even an administrator can only attest to their own work.
+        if (actor.phone !== job.assignedMaster) return fail(403, "not_assigned", "Ця заявка не закріплена за вами.");
+    }
     if (rule.owner === "master" && !isAdmin(actor) && actor.phone !== job.assignedMaster) return fail(403, "not_assigned", "Ця заявка закріплена за іншим майстром.");
     if (rule.owner === "client" && !isClientOf(job, actor) && !hasScope(actor, ["front-jobs"])) return fail(403, "forbidden", "Недостатньо прав для цієї дії.");
     if (!rule.from.includes(job.status)) return fail(409, "wrong_status", `Дія недоступна для статусу «${STATUS_LABELS[job.status]}».`);
+    if (name === "start_bench") {
+        if (job.benchStartedAt != null) return fail(409, "bench_already_started", "Початок діагностики вже зафіксовано.");
+        if (job.hasDiagnosis) return fail(409, "findings_already_recorded", "Результати діагностики вже зафіксовано.");
+    }
     return null;
 }
 
@@ -160,6 +171,8 @@ export function evaluateAction(job: JobState, input: ActionInput, actor: RepairA
                 publicLabel: reassign ? null : PUBLIC_EVENT_LABELS.assign,
             });
         }
+        case "start_bench":
+            return plan("diagnosing", "start_bench", "Зафіксовано початок діагностики", { set: { benchStartedAt: now }, publicLabel: null });
         case "submit_findings":
             return plan("diagnosing", "submit_findings", "Майстер зафіксував результати діагностики", {
                 set: { diagnosis: input.diagnosis, ...(input.proposedLines ? { proposedLines: input.proposedLines } : {}) },

@@ -1,6 +1,6 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import mongoose from "mongoose";
-import ServiceJob, { type IServiceJob } from "@/models/serviceJob";
+import ServiceJob, { verifyWalkInRequestIndex, type IServiceJob, type WalkInActivationState } from "@/models/serviceJob";
 import JobEvent from "@/models/jobEvent";
 import User from "@/models/user";
 import { connectToDatabase, withTransaction } from "@/lib/mongodb";
@@ -18,7 +18,7 @@ import { MASTER_ACTIVE_STATUSES, MASTER_WIP_LIMIT, REPAIR_STATUSES, type RepairS
 import { availableActions, evaluateAction, type JobState, type RepairActor } from "@/lib/repair/rules";
 import type { ActionInput, PublicRequestInput, WalkInInput } from "@/lib/repair/schemas";
 import { notifyForEvent } from "@/lib/repair/notify";
-import { normalizeBrand, normalizeSerial } from "@/lib/repair/flow";
+import { hasFindings, normalizeBrand, normalizeSerial } from "@/lib/repair/flow";
 import { clientView, listItem, staffView, statusLabelOf, trackView, type EventDoc, type JobDoc } from "@/lib/repair/views";
 import { focusFilter, sortSpec, type Focus, type Sort } from "@/lib/repair/filters";
 
@@ -45,7 +45,8 @@ export function toJobState(job: IServiceJob): JobState {
         assignedMaster: job.assignedMaster ?? null,
         clientPhone: job.clientPhone,
         cancelled: !!job.cancellation,
-        hasDiagnosis: job.diagnosis.trim().length > 0,
+        hasDiagnosis: hasFindings(job.diagnosis),
+        benchStartedAt: job.benchStartedAt ?? null,
         quote: job.quote ? { version: job.quote.version, validUntil: job.quote.validUntil } : null,
     };
 }
@@ -114,61 +115,146 @@ export interface WalkInResult {
     activation: { requested: boolean; sent: boolean; error?: string };
 }
 
+function walkInActivation(state: WalkInActivationState): WalkInResult["activation"] {
+    switch (state) {
+        case "not_requested": return { requested: false, sent: false };
+        case "sent": return { requested: true, sent: true };
+        case "mocked": return { requested: true, sent: false, error: "SMS не надіслано: тестовий режим." };
+        case "already_active": return { requested: true, sent: false, error: "Акаунт клієнта вже активовано." };
+        case "failed": return { requested: true, sent: false, error: "Не вдалося надіслати SMS." };
+        case "pending": return { requested: true, sent: false, error: "Надсилання SMS ще не підтверджено." };
+    }
+}
+
 export async function createWalkIn(actor: RepairActor, input: WalkInInput, opts: { baseUrl?: string; now?: Date } = {}): Promise<WalkInResult> {
     if (!actor.scopes.includes("front-jobs")) throw new RepairError(403, "forbidden", "Недостатньо прав для цієї дії.");
+    try {
+        return await persistWalkIn(actor, input, opts);
+    } catch (error) {
+        if (!input.idempotencyKey || error instanceof RepairError) throw error;
+        // Mongo errors can embed indexed values or the operation's document. Never log these for keyed intake.
+        throw new Error("Keyed walk-in request failed");
+    }
+}
+
+async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: { baseUrl?: string; now?: Date }): Promise<WalkInResult> {
     await connectToDatabase();
     const now = opts.now ?? new Date();
     const phone = normalizePhone(input.phoneNumber);
     if (!phone) throw new RepairError(400, "invalid_phone", "Невірний формат номера телефону");
 
+    const urgency = input.urgency ?? "normal";
+    const device = { brand: normalizeBrand(input.device.brand), model: input.device.model, serial: normalizeSerial(input.device.serial) };
+    const source = input.source ?? "walk_in";
+    const accessories = input.accessories ?? [];
+    const faultCategory = input.faultCategory ?? "";
+    const key = input.idempotencyKey;
+    let activationState: WalkInActivationState = input.sendActivationLink ? "pending" : "not_requested";
+    // Fixed allowlist of normalized intake values, never the raw request, generated tokens or other credentials.
+    const fingerprint = key && createHash("sha256").update(JSON.stringify([
+        "walk-in-v1", input.name, phone, input.description, device.brand, device.model, device.serial,
+        urgency, faultCategory, [...new Set(accessories)].sort(), source, !!input.sendActivationLink,
+    ])).digest("hex");
+    const replay = async (): Promise<WalkInResult | null> => {
+        const job = await ServiceJob.findOne({ createdBy: actor.phone, "walkInRequest.key": key })
+            .read("primary").select("number publicToken +walkInRequest").lean();
+        if (!job?.walkInRequest) return null;
+        if (job.walkInRequest.fingerprint !== fingerprint) {
+            throw new RepairError(409, "idempotency_conflict", "Цей ключ уже використано для іншої заявки.");
+        }
+        return { id: String(job._id), number: job.number, publicToken: job.publicToken, activation: walkInActivation(job.walkInRequest.activation) };
+    };
+    if (key) {
+        await verifyWalkInRequestIndex();
+        const result = await replay();
+        if (result) return result;
+    }
+
     // A client without an account gets a pending one (no password) so the job shows up in their cabinet once they activate.
-    const existing = await User.findOne({ phoneNumber: phone }, { _id: 1 }).lean();
-    if (!existing) {
+    async function provisionClient(session?: mongoose.ClientSession) {
+        const query = User.findOne({ phoneNumber: phone }, { _id: 1 });
+        if (session) query.session(session);
+        if (await query.lean()) return;
         try {
-            await User.create({ name: input.name, phoneNumber: phone, role: "client" });
+            await User.create([{ name: input.name, phoneNumber: phone, role: "client" }], { session });
         } catch (error) {
-            if (!(error && typeof error === "object" && "code" in error && error.code === 11000)) throw error;
+            // A transaction must abort on duplicate; the keyed caller can retry it once.
+            if (session || !(error instanceof mongoose.mongo.MongoServerError && error.code === 11000)) throw error;
         }
     }
+    if (!key) await provisionClient();
 
     const number = formatNumber(await nextCounterValue("repair-job"));
     const publicToken = randomBytes(16).toString("hex");
-    const urgency = input.urgency ?? "normal";
-    const device = { brand: normalizeBrand(input.device.brand), model: input.device.model, serial: normalizeSerial(input.device.serial) };
 
-    const job = await withTransaction(async (session) => {
+    const insert = () => withTransaction(async (session) => {
         const [created] = await ServiceJob.create(
             [
                 {
-                    number, publicToken, source: input.source ?? "walk_in", clientName: input.name, clientPhone: phone, description: input.description, device, urgency, status: "received",
-                    faultCategory: input.faultCategory ?? "", accessories: input.accessories ?? [], receivedAt: now, receivedBy: actor.phone, createdBy: actor.phone, ...(urgency === "urgent" ? { slaDueAt: addWorkingDays(now, 1) } : {}),
+                    number, publicToken, source, clientName: input.name, clientPhone: phone, description: input.description, device, urgency, status: "received",
+                    faultCategory, accessories, receivedAt: now, receivedBy: actor.phone, createdBy: actor.phone, ...(urgency === "urgent" ? { slaDueAt: addWorkingDays(now, 1) } : {}),
+                    ...(key ? { walkInRequest: { key, fingerprint, activation: activationState } } : {}),
                 },
             ],
             { session },
         );
+        // Do not create any client account for a competing request that loses the key constraint.
+        if (key) await provisionClient(session);
         const who = { phone: actor.phone, name: actor.name, role: actor.role };
         await recordEvent(session, created, { kind: "created", actor: who, from: "", to: "pool", text: "Заявку створено менеджером", publicLabel: "Заявку отримано", at: now });
         await recordEvent(session, created, { kind: "register", actor: who, from: "pool", to: "received", text: "Пристрій прийнято в сервіс", publicLabel: "Пристрій прийнято в сервіс", at: new Date(now.getTime() + 1) });
         return created;
     });
 
-    const activation: WalkInResult["activation"] = { requested: !!input.sendActivationLink, sent: false };
-    if (input.sendActivationLink) {
+    let job: Awaited<ReturnType<typeof insert>>;
+    for (let attempt = 0; ; attempt++) {
         try {
-            const token = await issueActivationToken(phone, now);
-            if (token) {
-                await sendSMS(phone, activationLinkSms(input.name, buildActivationLink(opts.baseUrl ?? BASE_URL, token)));
-                activation.sent = true;
-            } else {
-                activation.error = "Акаунт клієнта вже активовано.";
-            }
+            job = await insert();
+            break;
         } catch (error) {
-            console.error("Activation SMS failed:", error);
-            activation.error = "Не вдалося надіслати SMS.";
+            if (!key || !(error instanceof mongoose.mongo.MongoServerError) || error.code !== 11000) throw error;
+            // The winning transaction has already reserved activation. A loser must stop before all side effects.
+            const result = await replay();
+            if (result) return result;
+            // A different intake (or account registration) may have provisioned this customer concurrently.
+            if (attempt !== 0 || error.keyPattern?.phoneNumber !== 1) throw error;
         }
     }
 
-    await logAudit({ action: "repair.created", entityType: "repair-job", entityId: job._id.toString(), userId: actor.phone, userPhone: actor.phone, userName: actor.name, details: { number, source: input.source ?? "walk_in", activationSent: activation.sent } });
+    if (input.sendActivationLink) {
+        let attemptedDelivery = false;
+        try {
+            const token = await issueActivationToken(phone, now);
+            if (token) {
+                const message = activationLinkSms(input.name, buildActivationLink(opts.baseUrl ?? BASE_URL, token));
+                attemptedDelivery = true;
+                const result = key ? await sendSMS(phone, message, { redactLogs: true }) : await sendSMS(phone, message);
+                activationState = key && result.provider === "mock" ? "mocked" : "sent";
+            } else {
+                activationState = "already_active";
+            }
+        } catch (error) {
+            if (key) console.error("Keyed walk-in activation failed");
+            else console.error("Activation SMS failed:", error);
+            // A transport error can occur after acceptance. Never resend on replay or assert non-delivery.
+            activationState = key && attemptedDelivery ? "pending" : "failed";
+        }
+        if (key && activationState !== "pending") {
+            try {
+                await ServiceJob.updateOne({ _id: job._id }, { $set: { "walkInRequest.activation": activationState } }, { timestamps: false });
+            } catch {
+                // Creation committed already. Return the job, without promising more than a retry can verify.
+                console.error("Keyed walk-in activation outcome could not be recorded");
+                activationState = "pending";
+            }
+        }
+    }
+
+    const activation = walkInActivation(activationState);
+    await logAudit(
+        { action: "repair.created", entityType: "repair-job", entityId: job._id.toString(), userId: actor.phone, userPhone: actor.phone, userName: actor.name, details: { number, source, activationSent: activation.sent } },
+        key ? { redactLogs: true } : undefined,
+    );
     return { id: job._id.toString(), number, publicToken, activation };
 }
 
@@ -201,12 +287,15 @@ async function applyAction(job: JobDoc, input: ActionInput, actor: RepairActor, 
 
     const filter: Record<string, unknown> = { _id: job._id, status: job.status, version: job.version };
     if (input.action === "claim") filter.assignedMaster = null;
+    const benchStart = input.action === "start_bench";
+    if (benchStart) Object.assign(filter, { assignedMaster: actor.phone, cancellation: null, benchStartedAt: null });
     const update: Record<string, unknown> = { $set: { ...plan.set, status: plan.to }, $inc: { version: 1 } };
     if (plan.unset.length) update.$unset = Object.fromEntries(plan.unset.map((k) => [k, ""]));
 
     const updated = await withTransaction(async (session) => {
         // Compare-and-set on (status, version): of two concurrent writers exactly one matches; the other gets a 409.
-        const doc = (await ServiceJob.findOneAndUpdate(filter, update, { new: true, session }).lean()) as JobDoc | null;
+        // Bench confirmation is internal; updatedAt is visible to customers and drives idle age/sort.
+        const doc = (await ServiceJob.findOneAndUpdate(filter, update, { new: true, session, ...(benchStart ? { timestamps: false } : {}) }).lean()) as JobDoc | null;
         if (!doc) throw new RepairError(409, "conflict", "Заявку щойно змінено. Оновіть сторінку й повторіть дію.");
         await recordEvent(session, doc, {
             kind: plan.event.kind, actor: { phone: actor.phone, name: actor.name, role: actor.role }, from: job.status, to: plan.to, text: plan.event.text, publicLabel: plan.event.publicLabel, data: plan.event.data, at: now,

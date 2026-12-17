@@ -5,13 +5,14 @@ export interface ApiResult<T> {
     data: T & { message?: string; code?: string; field?: string };
 }
 
-export async function api<T = Record<string, unknown>>(url: string, init: { method?: string; body?: unknown } = {}): Promise<ApiResult<T>> {
+export async function api<T = Record<string, unknown>>(url: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<ApiResult<T>> {
     try {
         const res = await fetch(url, {
             method: init.method ?? "GET",
             headers: init.body === undefined ? undefined : { "Content-Type": "application/json" },
             body: init.body === undefined ? undefined : JSON.stringify(init.body),
             cache: "no-store",
+            signal: init.signal,
         });
         const data = await res.json().catch(() => ({}));
         return { ok: res.ok, status: res.status, data };

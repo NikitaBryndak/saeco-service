@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import mongoose, { Schema } from "mongoose";
 import { ACCESSORIES, CANCELLATION_KINDS, FAULT_CATEGORIES, JOB_SOURCES, QUOTE_LINE_KINDS, REPAIR_STATUSES, URGENCIES, type Accessory, type FaultCategory, type RepairStatus, type Urgency, type JobSource, type ApprovalChannel, type CancellationKind } from "@/config/repair";
 import type { QuoteLine } from "@/lib/repair/quote";
@@ -29,6 +30,15 @@ export interface ICancellation {
     channel?: ApprovalChannel;
 }
 
+const WALK_IN_ACTIVATION_STATES = ["not_requested", "pending", "sent", "mocked", "already_active", "failed"] as const;
+export type WalkInActivationState = (typeof WALK_IN_ACTIVATION_STATES)[number];
+
+interface IWalkInRequest {
+    key: string;
+    fingerprint: string;
+    activation: WalkInActivationState;
+}
+
 export interface IServiceJob {
     number: string;
     publicToken: string;
@@ -56,11 +66,13 @@ export interface IServiceJob {
     slaDueAt?: Date;
     receivedAt?: Date;
     receivedBy?: string;
+    benchStartedAt?: Date;
     repairStartedAt?: Date;
     readyAt?: Date;
     paidAt?: Date;
     closedAt?: Date;
     createdBy: string;
+    walkInRequest?: IWalkInRequest;
     /** Optimistic-concurrency counter, bumped on every transition. */
     version: number;
     createdAt: Date;
@@ -110,6 +122,15 @@ const cancellationSchema = new Schema(
     { _id: false },
 );
 
+const walkInRequestSchema = new Schema<IWalkInRequest>(
+    {
+        key: { type: String, required: true },
+        fingerprint: { type: String, required: true },
+        activation: { type: String, required: true, enum: WALK_IN_ACTIVATION_STATES },
+    },
+    { _id: false },
+);
+
 const serviceJobSchema = new Schema(
     {
         number: { type: String, required: true, unique: true },
@@ -142,11 +163,13 @@ const serviceJobSchema = new Schema(
         slaDueAt: Date,
         receivedAt: Date,
         receivedBy: String,
+        benchStartedAt: Date,
         repairStartedAt: Date,
         readyAt: Date,
         paidAt: Date,
         closedAt: Date,
         createdBy: { type: String, default: "public" },
+        walkInRequest: { type: walkInRequestSchema, select: false },
         version: { type: Number, default: 0 },
     },
     { timestamps: true, minimize: false },
@@ -160,5 +183,28 @@ serviceJobSchema.index({ "device.serial": 1 }, { sparse: true });
 serviceJobSchema.index({ urgency: -1, updatedAt: 1 });
 serviceJobSchema.index({ closedAt: -1 }, { sparse: true });
 
+// This index is provisioned separately (docs/walk-in-index.md). Do not add it to Mongoose autoIndex.
+const walkInRequestIndexName = "walk_in_actor_key_unique";
+const walkInRequestIndexKeys = [["createdBy", 1], ["walkInRequest.key", 1]];
+const walkInRequestIndexFilter = { "walkInRequest.key": { $type: "string" } };
+
 const ServiceJob = (mongoose.models.ServiceJob as mongoose.Model<IServiceJob>) || mongoose.model<IServiceJob>("ServiceJob", serviceJobSchema);
 export default ServiceJob;
+
+/** Fail closed on the primary. Do not cache success across index changes or failover. */
+export async function verifyWalkInRequestIndex(): Promise<void> {
+    const db = ServiceJob.db.db;
+    if (!db) throw new Error("Walk-in request index unavailable");
+
+    // Request build UUIDs so an in-progress build cannot be mistaken for an installed constraint.
+    const indexes = await db.runCursorCommand(
+        { listIndexes: ServiceJob.collection.name, includeBuildUUIDs: true },
+        { readPreference: "primary" },
+    ).toArray();
+    const valid = indexes.some((index) => index.name === walkInRequestIndexName
+        && index.unique === true && !index.buildUUID
+        && (!index.collation || index.collation.locale === "simple")
+        && isDeepStrictEqual(Object.entries(index.key ?? {}), walkInRequestIndexKeys)
+        && isDeepStrictEqual(index.partialFilterExpression, walkInRequestIndexFilter));
+    if (!valid) throw new Error("Walk-in request index unavailable");
+}

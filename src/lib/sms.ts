@@ -2,7 +2,7 @@
  * SMS transport. Provider: Kyivstar (OAuth2 client-credentials, `POST /sms`).
  * Env: KYIVSTAR_CLIENT_ID, KYIVSTAR_CLIENT_SECRET, KYIVSTAR_ALPHA_NAME (required by the gateway),
  *      KYIVSTAR_BASE_URL (optional; sandbox: https://api-gateway.kyivstar.ua/sandbox/rest/v1).
- * Without credentials, non-production runs in mock mode (the message is printed to the server log);
+ * Without credentials, non-production runs in mock mode (callers can opt out of logging message data);
  * production throws so a misconfiguration is never silent. Credentials are read at call time.
  */
 
@@ -65,11 +65,11 @@ export interface SmsResult {
 }
 
 /** Sends one SMS to a canonical "+380…" number. Throws on any failure. */
-export async function sendSMS(phoneNumber: string, message: string): Promise<SmsResult> {
+export async function sendSMS(phoneNumber: string, message: string, options?: { redactLogs?: boolean }): Promise<SmsResult> {
     const cfg = config();
     if (!cfg.clientId || !cfg.clientSecret) {
         if (process.env.NODE_ENV === "production") throw new Error("Kyivstar credentials are not configured.");
-        console.log(`[SMS mock] to ${phoneNumber}: ${message}`);
+        console.log(options?.redactLogs ? "[SMS mock] Delivery simulated; no SMS sent." : `[SMS mock] to ${phoneNumber}: ${message}`);
         return { provider: "mock", messageId: "mock" };
     }
     if (!cfg.alphaName) throw new Error("Kyivstar alpha name is not configured (KYIVSTAR_ALPHA_NAME).");

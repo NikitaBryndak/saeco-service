@@ -1,4 +1,4 @@
-import { CLIENT_STEPS, KNOWN_BRANDS, QUOTE_FOLLOW_UP_HOURS, type Ball, type RepairStatus, type Urgency } from "@/config/repair";
+import { CLIENT_STEPS, INTAKE_AGE_POLICY, KNOWN_BRANDS, QUOTE_FOLLOW_UP_HOURS, type Ball, type RepairStatus, type Urgency } from "@/config/repair";
 import { BRAND_ALIASES_EXPORT } from "@/lib/repair/brand-aliases";
 
 /**
@@ -13,6 +13,9 @@ export interface FlowJob {
     cancelled: boolean;
     hasDiagnosis: boolean;
 }
+
+/** Legacy jobs may omit diagnosis or store null; only nonblank text is findings. */
+export const hasFindings = (diagnosis: string | null | undefined): boolean => !!diagnosis?.trim();
 
 /** Who has to act next on this job. */
 export function ballWith(job: FlowJob): Ball {
@@ -77,6 +80,33 @@ export function needsFollowUp(job: AgingJob, now: Date): boolean {
 /** Missed SLA: only live jobs that have not reached "ready" yet. */
 export function isOverdue(job: AgingJob, now: Date): boolean {
     return !job.cancelled && !!job.slaDueAt && job.slaDueAt.getTime() < now.getTime() && !["ready", "paid", "closed"].includes(job.status);
+}
+
+export type IntakeAge = { days: number; tone: "normal" | "amber" | "red" } | { days: null; tone: "unknown" };
+
+const intakeDate = new Intl.DateTimeFormat("en-GB", {
+    timeZone: INTAKE_AGE_POLICY.timeZone, year: "numeric", month: "numeric", day: "numeric",
+});
+
+function intakeDay(date: Date): number {
+    const parts = intakeDate.formatToParts(date);
+    const part = (type: "year" | "month" | "day") => Number(parts.find((p) => p.type === type)?.value);
+    // Use a UTC ordinal for the local date, not the duration between two local midnights (which vary at DST).
+    return new Date(0).setUTCFullYear(part("year"), part("month") - 1, part("day")) / 86_400_000;
+}
+
+/** Staff indicator for a live intake, never a stage timer or billable time. Cancelled custody is not inferred. */
+export function physicalIntakeAge(job: {
+    status: RepairStatus; cancelled: boolean; receivedAt?: Date | null; closedAt?: Date | null;
+}, now: Date): IntakeAge | null {
+    if (job.cancelled || job.status === "closed" || job.closedAt) return null;
+    const { receivedAt } = job;
+    if (!receivedAt && job.status === "pool") return null;
+    if (!receivedAt || !Number.isFinite(receivedAt.getTime()) || receivedAt > now) return { days: null, tone: "unknown" };
+
+    const days = intakeDay(now) - intakeDay(receivedAt);
+    const tone = days >= INTAKE_AGE_POLICY.redDays ? "red" : days >= INTAKE_AGE_POLICY.amberDays ? "amber" : "normal";
+    return { days, tone };
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[\s'’`´"-]+/g, "");
