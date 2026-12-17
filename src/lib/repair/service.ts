@@ -18,7 +18,7 @@ import { MASTER_ACTIVE_STATUSES, MASTER_WIP_LIMIT, REPAIR_STATUSES, type RepairS
 import { availableActions, evaluateAction, type JobState, type RepairActor } from "@/lib/repair/rules";
 import type { ActionInput, PublicRequestInput, WalkInInput } from "@/lib/repair/schemas";
 import { notifyForEvent } from "@/lib/repair/notify";
-import { normalizeBrand, normalizeSerial } from "@/lib/repair/flow";
+import { hasFindings, normalizeBrand, normalizeSerial } from "@/lib/repair/flow";
 import { clientView, listItem, staffView, statusLabelOf, trackView, type EventDoc, type JobDoc } from "@/lib/repair/views";
 import { focusFilter, sortSpec, type Focus, type Sort } from "@/lib/repair/filters";
 
@@ -45,7 +45,8 @@ export function toJobState(job: IServiceJob): JobState {
         assignedMaster: job.assignedMaster ?? null,
         clientPhone: job.clientPhone,
         cancelled: !!job.cancellation,
-        hasDiagnosis: job.diagnosis.trim().length > 0,
+        hasDiagnosis: hasFindings(job.diagnosis),
+        benchStartedAt: job.benchStartedAt ?? null,
         quote: job.quote ? { version: job.quote.version, validUntil: job.quote.validUntil } : null,
     };
 }
@@ -286,12 +287,15 @@ async function applyAction(job: JobDoc, input: ActionInput, actor: RepairActor, 
 
     const filter: Record<string, unknown> = { _id: job._id, status: job.status, version: job.version };
     if (input.action === "claim") filter.assignedMaster = null;
+    const benchStart = input.action === "start_bench";
+    if (benchStart) Object.assign(filter, { assignedMaster: actor.phone, cancellation: null, benchStartedAt: null });
     const update: Record<string, unknown> = { $set: { ...plan.set, status: plan.to }, $inc: { version: 1 } };
     if (plan.unset.length) update.$unset = Object.fromEntries(plan.unset.map((k) => [k, ""]));
 
     const updated = await withTransaction(async (session) => {
         // Compare-and-set on (status, version): of two concurrent writers exactly one matches; the other gets a 409.
-        const doc = (await ServiceJob.findOneAndUpdate(filter, update, { new: true, session }).lean()) as JobDoc | null;
+        // Bench confirmation is internal; updatedAt is visible to customers and drives idle age/sort.
+        const doc = (await ServiceJob.findOneAndUpdate(filter, update, { new: true, session, ...(benchStart ? { timestamps: false } : {}) }).lean()) as JobDoc | null;
         if (!doc) throw new RepairError(409, "conflict", "Заявку щойно змінено. Оновіть сторінку й повторіть дію.");
         await recordEvent(session, doc, {
             kind: plan.event.kind, actor: { phone: actor.phone, name: actor.name, role: actor.role }, from: job.status, to: plan.to, text: plan.event.text, publicLabel: plan.event.publicLabel, data: plan.event.data, at: now,

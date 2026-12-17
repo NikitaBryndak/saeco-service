@@ -23,6 +23,7 @@ export interface Detail {
     clientName?: string; clientPhone?: string; assignedMaster?: string | null; assignedMasterName?: string; diagnosis?: string; proposedLines?: Line[];
     quote: Quote | null; intakeNote?: string; partNote?: string; workNote?: string; labourMinutes?: number | null; qaRejectReason?: string;
     slaDueAt?: string | null; receivedAt?: string | null; intakeAge?: IntakeAge | null; createdAt: string; updatedAt: string;
+    benchStartedAt?: string | null;
     cancellation?: { kind: string; reason?: string } | null; cancelled?: { kind: string } | null;
     actions: string[]; timeline: TimelineItem[];
 }

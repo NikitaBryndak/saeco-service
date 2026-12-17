@@ -66,6 +66,7 @@ export interface IServiceJob {
     slaDueAt?: Date;
     receivedAt?: Date;
     receivedBy?: string;
+    benchStartedAt?: Date;
     repairStartedAt?: Date;
     readyAt?: Date;
     paidAt?: Date;
@@ -162,6 +163,7 @@ const serviceJobSchema = new Schema(
         slaDueAt: Date,
         receivedAt: Date,
         receivedBy: String,
+        benchStartedAt: Date,
         repairStartedAt: Date,
         readyAt: Date,
         paidAt: Date,

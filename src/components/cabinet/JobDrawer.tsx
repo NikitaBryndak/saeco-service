@@ -8,7 +8,8 @@ import { formatDateTime } from "@/lib/client-api";
 import { formatKop } from "@/shared/money";
 import { timeAgo } from "@/lib/format";
 import { ACCESSORY_LABELS, BALL_LABELS, FAULT_LABELS, QUOTE_LINE_LABELS, URGENCY_LABELS, type Accessory, type FaultCategory } from "@/config/repair";
-import { ActionButtons, ActionForm } from "@/components/cabinet/Actions";
+import { ActionButtons, ActionForm, type ActionContext } from "@/components/cabinet/Actions";
+import { drawerActions, useJobDetail } from "@/components/cabinet/job-detail";
 import IntakeAgeChip from "@/components/cabinet/IntakeAgeChip";
 import PhotosTab from "@/components/cabinet/PhotosTab";
 import { Skeleton, Stepper, StatusChip } from "@/components/cabinet/ui";
@@ -18,29 +19,52 @@ import type { MasterLoad } from "@/lib/repair/stats";
 
 type Tab = "overview" | "photos" | "history" | "client";
 
+type DrawerProps = { jobId: string; mode: BoardMode; isAdmin: boolean; masters: MasterLoad[]; onClose: () => void; onChanged: () => void };
+
 /** Slide-over with everything about one job: overview and next move, photos, timeline with notes, the client's and machine's history. */
-export default function JobDrawer({ jobId, mode, isAdmin, masters, onClose, onChanged }: { jobId: string; mode: BoardMode; isAdmin: boolean; masters: MasterLoad[]; onClose: () => void; onChanged: () => void }) {
-    const { result, reload } = useApi<Detail>(`/api/jobs/${jobId}`);
+export default function JobDrawer(props: DrawerProps) {
+    return <JobDrawerContent key={props.jobId} {...props} />;
+}
+
+function JobDrawerContent({ jobId, mode, isAdmin, masters, onClose, onChanged }: DrawerProps) {
+    const { detail: d, error, benchBlocked, reload } = useJobDetail(jobId);
     const [tab, setTab] = useState<Tab>("overview");
     const [action, setAction] = useState<string | null>(null);
+    const [benchPending, setBenchPending] = useState(false);
     const closeRef = useRef<HTMLButtonElement>(null);
+    const benchTrigger = useRef<HTMLButtonElement>(null);
+    const benchPanel = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         const opener = document.activeElement as HTMLElement | null;
         closeRef.current?.focus();
-        const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-        window.addEventListener("keydown", onKey);
         document.body.style.overflow = "hidden";
         return () => {
-            window.removeEventListener("keydown", onKey);
             document.body.style.overflow = "";
             opener?.focus?.();
         };
+    }, []);
+
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
     }, [onClose]);
 
-    const d = result?.ok ? result.data : null;
     const isStaff = mode !== "client";
-    const refresh = () => { reload(); onChanged(); };
+    const actions = drawerActions(d, isStaff, benchBlocked);
+    const refresh = (afterBench = false) => { reload(afterBench); onChanged(); };
+    function closeBench(refreshing = false) {
+        if (benchPanel.current?.contains(document.activeElement)) {
+            const trigger = benchTrigger.current;
+            (refreshing || !trigger || trigger.disabled ? closeRef.current : trigger)?.focus();
+        }
+        setAction((active) => active === "start_bench" ? null : active);
+    }
+    const actionContext: ActionContext | null = d && {
+        jobId: d.id, quoteVersion: d.quote?.version ?? null, proposedLines: d.proposedLines ?? [], isStaff, isAdmin, masters,
+        defaults: { brand: d.device.brand, model: d.device.model, serial: d.device.serial ?? "", urgency: d.urgency, faultCategory: d.faultCategory ?? "" }, onDone: () => refresh(),
+    };
     const tabs: Array<[Tab, string, React.ReactNode]> = [["overview", "Огляд", null], ["photos", "Фото", <Camera key="c" size={14} aria-hidden="true" />], ["history", "Історія", <Clock key="h" size={14} aria-hidden="true" />]];
     if (mode === "front") tabs.push(["client", "Клієнт і апарат", <User key="u" size={14} aria-hidden="true" />]);
 
@@ -73,18 +97,28 @@ export default function JobDrawer({ jobId, mode, isAdmin, masters, onClose, onCh
                 </div>
 
                 <div className="body">
-                    {result && !result.ok && <p role="alert" style={{ color: "var(--bad)" }}>{result.data.message ?? "Не вдалося завантажити заявку."}</p>}
-                    {!d && !result && <Skeleton h={90} count={4} />}
-                    {d && action && <ActionForm key={action} name={action} onClose={() => setAction(null)} ctx={{ jobId: d.id, quoteVersion: d.quote?.version ?? null, proposedLines: d.proposedLines ?? [], isStaff, isAdmin, masters, defaults: { brand: d.device.brand, model: d.device.model, serial: d.device.serial ?? "", urgency: d.urgency, faultCategory: d.faultCategory ?? "" }, onDone: refresh }} />}
+                    {error && <p role="alert" style={{ color: "var(--bad)" }}>{error}</p>}
+                    {!d && !error && <Skeleton h={90} count={4} />}
+                    {actionContext && action && action !== "start_bench" && actions?.includes(action) && <ActionForm key={action} name={action} onClose={() => setAction(null)} ctx={actionContext} />}
                     {d && tab === "overview" && <Overview d={d} mode={mode} />}
                     {d && tab === "photos" && <PhotosTab jobId={d.id} isFront={mode === "front"} />}
                     {d && tab === "history" && <History d={d} canNote={isStaff} onNoted={refresh} />}
                     {d && tab === "client" && <ClientHistory jobId={d.id} />}
                 </div>
 
-                {d && d.actions.length > 0 && (
+                {((actions && actions.length > 0) || benchBlocked) && (
                     <footer>
-                        <ActionButtons actions={d.actions} active={action} onPick={setAction} />
+                        <ActionButtons actions={actions ?? []} active={action} onPick={setAction} benchTrigger={benchTrigger} benchPending={benchPending} />
+                        {benchBlocked && (error
+                            ? <button type="button" className="btn s o" onClick={() => { closeRef.current?.focus(); reload(); }}>Оновити заявку</button>
+                            : <span role="status" className="mute">Оновлюємо заявку…</span>)}
+                        {actionContext && action === "start_bench" && actions?.includes(action) && (
+                            <div ref={benchPanel} style={{ flexBasis: "100%" }} onKeyDown={(e) => {
+                                if (e.key === "Escape") { e.stopPropagation(); closeBench(); }
+                            }}>
+                                <ActionForm name="start_bench" onClose={closeBench} onPendingChange={setBenchPending} ctx={{ ...actionContext, onDone: () => refresh(true) }} />
+                            </div>
+                        )}
                     </footer>
                 )}
             </aside>
@@ -126,6 +160,9 @@ function Overview({ d, mode }: { d: Detail; mode: BoardMode }) {
                 <dt>Терміновість</dt><dd>{URGENCY_LABELS[d.urgency]}{d.slaDueAt ? <span className="mute"> · до {formatDateTime(d.slaDueAt)}</span> : null}</dd>
                 {mode !== "client" && d.intakeAge && <><dt>Від приймання</dt><dd><IntakeAgeChip age={d.intakeAge} /></dd></>}
                 {mode !== "client" && d.receivedAt && <><dt>Прийнято</dt><dd><time dateTime={d.receivedAt}>{formatDateTime(d.receivedAt)}</time></dd></>}
+                {mode !== "client" && (d.benchStartedAt || (d.status !== "pool" && d.status !== "received")) && (
+                    <><dt>Початок діагностики</dt><dd>{d.benchStartedAt ? <time dateTime={d.benchStartedAt}>{formatDateTime(d.benchStartedAt)}</time> : "Не зафіксовано"}</dd></>
+                )}
                 {d.intakeNote && <><dt>При прийманні</dt><dd>{d.intakeNote}</dd></>}
                 {d.diagnosis && <><dt>Діагноз</dt><dd>{d.diagnosis}</dd></>}
                 {d.partNote && <><dt>Запчастина</dt><dd>{d.partNote}</dd></>}

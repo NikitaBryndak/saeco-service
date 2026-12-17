@@ -60,6 +60,7 @@ export const actionSchema = z.discriminatedUnion("action", [
     }),
     z.object({ action: z.literal("claim") }),
     z.object({ action: z.literal("assign"), masterPhone: phoneField }),
+    z.object({ action: z.literal("start_bench") }),
     z.object({ action: z.literal("submit_findings"), diagnosis: text(LIMITS.note.min, LIMITS.note.max, "Діагноз"), proposedLines: quoteLinesSchema.optional() }),
     z.object({
         action: z.literal("issue_quote"),

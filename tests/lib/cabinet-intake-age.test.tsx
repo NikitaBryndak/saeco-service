@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import JobCard from "@/components/cabinet/JobCard";
 import JobDrawer from "@/components/cabinet/JobDrawer";
 import type { BoardMode, Detail, ListItem } from "@/components/cabinet/types";
-import { useApi } from "@/lib/use-api";
+import { useJobDetail } from "@/components/cabinet/job-detail";
 
-vi.mock("@/lib/use-api", () => ({ useApi: vi.fn() }));
+vi.mock(import("@/components/cabinet/job-detail"), async (original) => ({ ...await original(), useJobDetail: vi.fn() }));
 
 type IntakeFixture = { days: number; tone: "normal" | "amber" | "red" } | { days: null; tone: "unknown" } | null;
 const receipt = "2026-03-27T21:55:00.000Z";
@@ -28,7 +28,7 @@ function drawer(intakeAge: IntakeFixture, receivedAt: string | null, mode: Board
     const data: Detail & { intakeAge: IntakeFixture; receivedAt: string | null } = {
         ...base, description: "Не заварює каву", quote: null, actions: [], timeline: [], intakeAge, receivedAt,
     };
-    vi.mocked(useApi<Detail>).mockReturnValue({ result: { ok: true, status: 200, data }, reload: noop });
+    vi.mocked(useJobDetail).mockReturnValue({ detail: data, reload: noop, benchBlocked: false, error: null });
     return renderToStaticMarkup(<JobDrawer jobId={data.id} mode={mode} isAdmin={false} masters={[]} onClose={noop} onChanged={noop} />);
 }
 

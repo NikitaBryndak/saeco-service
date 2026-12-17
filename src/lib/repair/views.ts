@@ -4,7 +4,7 @@ import type { IServiceJob, IQuote } from "@/models/serviceJob";
 import type { IJobEvent } from "@/models/jobEvent";
 import type { ActionName } from "@/lib/repair/schemas";
 import type { RepairActor } from "@/lib/repair/rules";
-import { clientStepIndex, hoursSince, isOverdue, needsFollowUp, nextStep, physicalIntakeAge } from "@/lib/repair/flow";
+import { clientStepIndex, hasFindings, hoursSince, isOverdue, needsFollowUp, nextStep, physicalIntakeAge } from "@/lib/repair/flow";
 
 /**
  * Serializers: the ONLY place job data is shaped for a response. Each audience has an explicit allowlist,
@@ -14,7 +14,7 @@ import { clientStepIndex, hoursSince, isOverdue, needsFollowUp, nextStep, physic
 export type JobDoc = IServiceJob & { _id: mongoose.Types.ObjectId };
 export type EventDoc = Pick<IJobEvent, "at" | "kind" | "byName" | "byRole" | "byPhone" | "text" | "publicLabel" | "fromStatus" | "toStatus">;
 
-const flowOf = (job: IServiceJob) => ({ status: job.status, assignedMaster: job.assignedMaster ?? null, cancelled: !!job.cancellation, hasDiagnosis: job.diagnosis.trim().length > 0 });
+const flowOf = (job: IServiceJob) => ({ status: job.status, assignedMaster: job.assignedMaster ?? null, cancelled: !!job.cancellation, hasDiagnosis: hasFindings(job.diagnosis) });
 const intakeAgeOf = (job: IServiceJob, now: Date) => physicalIntakeAge({
     status: job.status, cancelled: !!job.cancellation, receivedAt: job.receivedAt, closedAt: job.closedAt,
 }, now);
@@ -98,6 +98,7 @@ export function staffView(job: JobDoc, events: readonly EventDoc[], actor: Repai
         cancellation: job.cancellation,
         slaDueAt: job.slaDueAt ?? null,
         receivedAt: job.receivedAt ?? null,
+        benchStartedAt: job.benchStartedAt ?? null,
         intakeAge: intakeAgeOf(job, now),
         readyAt: job.readyAt ?? null,
         createdAt: job.createdAt,

@@ -14,6 +14,9 @@ export interface FlowJob {
     hasDiagnosis: boolean;
 }
 
+/** Legacy jobs may omit diagnosis or store null; only nonblank text is findings. */
+export const hasFindings = (diagnosis: string | null | undefined): boolean => !!diagnosis?.trim();
+
 /** Who has to act next on this job. */
 export function ballWith(job: FlowJob): Ball {
     if (job.cancelled) return "none";
