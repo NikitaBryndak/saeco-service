@@ -33,6 +33,14 @@ describe("proxy gate for /dashboard", () => {
         expect(res.headers.get("x-middleware-next")).toBe("1");
     });
 
+    it("opens bank transfers for an existing admin session without the new page claim", async () => {
+        const path = "/dashboard/admin/transfers";
+        const admin = await proxy(await request(path, { role: "admin", allowedPages: ["books"] }));
+        expect(admin.status).toBe(200);
+        const accountant = await proxy(await request(path, { role: "accountant", allowedPages: ["books"] }));
+        expect(accountant.headers.get("location")).toContain("/dashboard/books");
+    });
+
     it("sends a role to its own home when it asks for a page it lacks", async () => {
         const res = await proxy(await request("/dashboard/front", { phoneNumber: "+380670000004", allowedPages: ["workshop-queue"] }));
         expect(loc(res)).toBe("http://localhost/dashboard/workshop");

@@ -4,6 +4,8 @@ vi.mock("@/lib/sms", () => ({ sendSMS: vi.fn(async () => ({ provider: "mock", me
 import type { NextRequest } from "next/server";
 import mongoose from "mongoose";
 import { POST as publicRequest } from "@/app/api/public/requests/route";
+import { POST as staffRequest } from "@/app/api/jobs/route";
+import { GET as jobGet } from "@/app/api/jobs/[id]/route";
 import { POST as jobAction } from "@/app/api/jobs/[id]/actions/route";
 import { GET as listGet, POST as uploadPost } from "@/app/api/jobs/[id]/attachments/route";
 import { GET as fileGet, PATCH as filePatch, DELETE as fileDelete } from "@/app/api/jobs/[id]/attachments/[aid]/route";
@@ -11,9 +13,9 @@ import ServiceJob from "@/models/serviceJob";
 import JobAttachment from "@/models/jobAttachment";
 import JobEvent from "@/models/jobEvent";
 import AuditLog from "@/models/auditLog";
-import { sniffImage, safeDisplayName } from "@/lib/repair/attachments";
+import { sniffImage, safeDisplayName } from "@/lib/repair/photo-storage";
 import { ATTACHMENT_LIMITS } from "@/config/repair";
-import { makeCast, signInAs, jsonRequest, params, PHONES, type TestUser } from "../helpers";
+import { makeCast, signInAs, jsonRequest, photoCreationRequest, params, PHONES, type TestUser } from "../helpers";
 
 let cast: Awaited<ReturnType<typeof makeCast>>;
 beforeEach(async () => {
@@ -57,6 +59,88 @@ async function download(who: TestUser | null, id: string, aid: string) {
     await signInAs(who);
     return fileGet(jsonRequest(`/api/jobs/${id}/attachments/${aid}`, "GET") as NextRequest, params({ id, aid }));
 }
+
+describe("creation photos", () => {
+    const input = {
+        name: "Марія Коваль", phoneNumber: PHONES.client, description: "Не гріє воду і шумить", device: { brand: "Saeco" },
+        intakeNote: "Подряпини збоку", missingAccessories: ["power_cable", "bean_hopper", "drip_tray", "cappuccinatore"],
+    };
+    const publicPost = (body: unknown, file?: File) => publicRequest(photoCreationRequest("/api/public/requests", body, file, { "x-forwarded-for": "80.0.0.1" }) as NextRequest).then(json);
+    const staffPost = (body: unknown, file?: File) => staffRequest((file ? photoCreationRequest("/api/jobs", body, file) : jsonRequest("/api/jobs", "POST", body)) as NextRequest).then(json);
+
+    it("stores an optional public photo along with condition data and keeps it staff-only", async () => {
+        const image = png();
+        const file = new File([Uint8Array.from(image)], "machine.png", { type: "image/png" });
+        const created = await publicPost(input, file);
+        expect(created.status).toBe(201);
+        const repeat = await publicPost(input, file);
+        expect(repeat).toMatchObject({ status: 200, body: { number: created.body.number, duplicate: true } });
+
+        const job = await ServiceJob.findOne({ number: created.body.number }).orFail().lean();
+        const id = String(job._id);
+        await signInAs(cast.manager);
+        const detail = await jobGet(jsonRequest(`/api/jobs/${id}`, "GET") as NextRequest, params({ id })).then(json);
+        expect(detail.body).toMatchObject({ status: "pool", intakeNote: input.intakeNote, missingAccessories: input.missingAccessories, accessories: [] });
+
+        const { body: { items } } = await list(cast.manager, id);
+        expect(items).toMatchObject([{ kind: "intake", clientVisible: false, name: "machine.png" }]);
+        const downloaded = await download(cast.manager, id, items[0].id);
+        expect(downloaded.status).toBe(200);
+        expect(Buffer.from(await downloaded.arrayBuffer())).toEqual(image);
+        expect((await list(cast.client, id)).body.items).toEqual([]);
+        expect((await download(cast.client, id, items[0].id)).status).toBe(404);
+        expect(await files()).toBe(1);
+    });
+
+    it("rejects unsupported public photos and non-checklist accessories without creating a job", async () => {
+        const wrongFile = new File(["not an image"], "machine.png", { type: "image/png" });
+        expect(await publicPost(input, wrongFile)).toMatchObject({ status: 400, body: { code: "bad_type" } });
+        expect(await publicPost({ ...input, missingAccessories: ["water_tank"] })).toMatchObject({ status: 400, body: { field: "missingAccessories" } });
+        expect(await ServiceJob.countDocuments()).toBe(0);
+        expect(await files()).toBe(0);
+    });
+
+    it("requires a real photo for default and explicit physical intake, not a phone inquiry", async () => {
+        await signInAs(cast.manager);
+        for (const body of [input, { ...input, source: "walk_in" }]) {
+            expect(await staffPost(body)).toMatchObject({ status: 400, body: { code: "photo_required" } });
+        }
+        const fake = new File(["not an image"], "machine.png", { type: "image/png" });
+        expect(await staffPost(input, fake)).toMatchObject({ status: 400, body: { code: "bad_type" } });
+        expect(await ServiceJob.countDocuments()).toBe(0);
+        expect(await files()).toBe(0);
+
+        const phone = await staffPost({ ...input, source: "phone", device: {} });
+        expect(phone.status).toBe(201);
+        expect(await ServiceJob.findById(phone.body.id).lean()).toMatchObject({ source: "phone", status: "pool", intakeNote: input.intakeNote, missingAccessories: input.missingAccessories });
+        expect((await list(cast.manager, phone.body.id)).body.items).toEqual([]);
+    });
+
+    it("does not leave a received job or staged file if photo metadata cannot be saved", async () => {
+        await signInAs(cast.manager);
+        const insert = vi.spyOn(JobAttachment.collection, "insertOne").mockRejectedValueOnce(new Error("Attachment metadata unavailable"));
+        const log = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            const response = await staffRequest(photoCreationRequest("/api/jobs", input) as NextRequest);
+            expect(response.status).toBe(500);
+            expect(await ServiceJob.countDocuments()).toBe(0);
+            expect(await JobEvent.countDocuments()).toBe(0);
+            expect(await files()).toBe(0);
+            expect(await mongoose.connection.db!.collection("jobfiles.chunks").countDocuments()).toBe(0);
+        } finally {
+            insert.mockRestore();
+            log.mockRestore();
+        }
+    });
+
+    it("publishes the intake photo on the received job and attributes it to the staff member", async () => {
+        await signInAs(cast.manager);
+        const created = await staffPost(input, new File([Uint8Array.from(png())], "intake.png", { type: "image/png" }));
+        expect(created.status).toBe(201);
+        expect(await ServiceJob.findById(created.body.id).lean()).toMatchObject({ status: "received", receivedAt: expect.any(Date) });
+        expect((await list(cast.manager, created.body.id)).body.items).toMatchObject([{ kind: "intake", mine: true, clientVisible: false }]);
+    });
+});
 
 describe("file type detection", () => {
     it("recognises JPEG, PNG and WebP by magic bytes only", () => {
@@ -273,6 +357,20 @@ describe("editing and deleting", () => {
         expect(await JobAttachment.countDocuments()).toBe(0);
         expect((await download(cast.manager, id, byMaster.id)).status).toBe(404);
         expect(await AuditLog.countDocuments({ action: "repair.attachment_deleted" })).toBe(2);
+    });
+
+    it("protects the intake photos through pickup and the six-month warranty", async () => {
+        const id = await newJob();
+        const a = (await upload(cast.manager, id, photo)).body;
+        await ServiceJob.updateOne({ _id: id }, { $set: { status: "ready" } });
+        expect((await del(cast.manager, id, a.id)).status).toBe(409);
+        const closedAt = new Date();
+        await ServiceJob.updateOne({ _id: id }, { $set: { status: "closed", closedAt } });
+        expect((await list(cast.manager, id)).body.warrantyProtected).toBe(true);
+        expect((await del(cast.manager, id, a.id)).status).toBe(409);
+        closedAt.setUTCMonth(closedAt.getUTCMonth() - 7);
+        await ServiceJob.updateOne({ _id: id }, { $set: { closedAt } });
+        expect((await del(cast.manager, id, a.id)).status).toBe(200);
     });
 
     it("deleting frees a slot under the per-job cap", async () => {

@@ -12,11 +12,11 @@ const NO_DIAGNOSIS = { $in: [null, ""] };
 export const BALL_FILTERS: Record<Exclude<Ball, "none">, Record<string, unknown>> = {
     manager: {
         ...NOT_CANCELLED,
-        $or: [{ status: "pool" }, { status: "diagnosing", diagnosis: { $nin: [null, ""] } }, { status: "waiting_parts" }, { status: "qa" }, { status: "paid" }],
+        $or: [{ status: "pool" }, { status: "diagnosing", diagnosis: { $nin: [null, ""] }, repairWriteup: null }, { status: "waiting_parts" }, { status: "qa" }, { status: "paid" }],
     },
     workshop: {
         ...NOT_CANCELLED,
-        $or: [{ status: "received" }, { status: "diagnosing", diagnosis: NO_DIAGNOSIS }, { status: "approved" }, { status: "in_repair" }],
+        $or: [{ status: "received" }, { status: "diagnosing", diagnosis: NO_DIAGNOSIS }, { status: "diagnosing", repairWriteup: { $ne: null } }, { status: "approved" }, { status: "in_repair" }],
     },
     client: { ...NOT_CANCELLED, status: { $in: ["quoted", "ready"] } },
 };
@@ -30,9 +30,9 @@ export function ballFilterFor(ball: Exclude<Ball, "none">, actor: RepairActor): 
     return BALL_FILTERS[ball];
 }
 
-export const FOCUSES = ["action", "urgent", "overdue", "unassigned", "followup"] as const;
+export const FOCUSES = ["action", "urgent", "overdue", "unassigned", "followup", "working", "review", "pickup"] as const;
 export type Focus = (typeof FOCUSES)[number];
-export const SORTS = ["updated", "oldest", "urgent"] as const;
+export const SORTS = ["updated", "oldest", "urgent", "intake"] as const;
 export type Sort = (typeof SORTS)[number];
 
 const LIVE = { ...NOT_CANCELLED, status: { $nin: ["closed"] } };
@@ -51,6 +51,9 @@ export function focusFilter(focus: Focus, actor: RepairActor, now: Date): Record
         case "urgent": return { ...LIVE, urgency: "urgent" };
         case "overdue": return { ...NOT_CANCELLED, slaDueAt: { $lt: now }, status: { $nin: ["ready", "paid", "closed"] } };
         case "unassigned": return { ...NOT_CANCELLED, status: "received", assignedMaster: null };
+        case "working": return { ...NOT_CANCELLED, status: { $in: ["diagnosing", "quoted", "approved", "in_repair", "waiting_parts"] } };
+        case "review": return actor.scopes.includes("director-review") || actor.role === "admin" ? { ...NOT_CANCELLED, status: "qa" } : null;
+        case "pickup": return { ...NOT_CANCELLED, status: { $in: ["ready", "paid"] } };
         case "followup": return { ...NOT_CANCELLED, status: "quoted", updatedAt: { $lte: new Date(now.getTime() - QUOTE_FOLLOW_UP_HOURS * 3_600_000) } };
     }
 }
@@ -59,6 +62,7 @@ export function focusFilter(focus: Focus, actor: RepairActor, now: Date): Record
 export function sortSpec(sort: Sort): Record<string, 1 | -1> {
     switch (sort) {
         case "oldest": return { updatedAt: 1, _id: 1 };
+        case "intake": return { receivedAt: 1, createdAt: 1, _id: 1 };
         case "urgent": return { urgency: -1, updatedAt: 1, _id: 1 };
         default: return { updatedAt: -1, _id: -1 };
     }

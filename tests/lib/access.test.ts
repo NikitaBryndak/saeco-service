@@ -30,7 +30,9 @@ describe("system role permissions (regression pin of the permission design)", ()
         client: ["my-orders"],
         manager: ["front-jobs"],
         master: ["workshop-queue"],
-        admin: ["my-orders", "front-jobs", "workshop-queue", "users", "audit-log"],
+        director: ["front-jobs", "director-ops", "director-review", "resources", "finance-analytics"],
+        accountant: ["books", "cash-operations"],
+        admin: ["my-orders", "front-jobs", "workshop-queue", "director-review", "resources", "finance-analytics", "books", "cash-operations", "users", "audit-log", "bank-transfers", "account-ledger"],
     };
     for (const [slug, pages] of Object.entries(expected)) {
         it(`${slug} gets exactly ${pages.join(", ")}`, () => {
@@ -47,6 +49,12 @@ describe("canAccessPage", () => {
     it("lets an explicit override win over the group, both ways", () => {
         expect(canAccessPage(roleOf("manager", { pageOverrides: { "front-jobs": false } }), "front-jobs")).toBe(false);
         expect(canAccessPage(roleOf("custom", { groups: [], pageOverrides: { "workshop-queue": true } }), "workshop-queue")).toBe(true);
+    });
+    it("keeps the read-only device queue separate from repair review", () => {
+        expect(allowedPagesForRole(roleOf("queue-only", { groups: ["director"] }))).toEqual(["director-ops"]);
+        const review = roleOf("review-only", { pageOverrides: { "director-review": true } });
+        expect(canAccessPage(review, "director-ops")).toBe(false);
+        expect(homePathFor(allowedPagesForRole(review))).toBe("/dashboard/director-review");
     });
     it("never delegates adminOnly pages, not even through overrides or the admin group", () => {
         expect(canAccessPage(roleOf("custom", { groups: ["admin"] }), "users")).toBe(false);

@@ -25,3 +25,13 @@ export async function downscaleImage(file: File, maxSide = 1600, quality = 0.82)
         return file;
     }
 }
+
+/** Keep photo-free creation requests JSON; downscale selected photos before multipart upload. */
+export async function creationPayload(data: object, selected: FormDataEntryValue | null) {
+    if (!(selected instanceof File) || !selected.name) return data;
+    const image = await downscaleImage(selected);
+    const form = new FormData();
+    form.set("data", JSON.stringify(data));
+    form.set("file", image, image === selected ? selected.name : selected.name.replace(/\.[^.]+$/, "") + ".jpg");
+    return form;
+}

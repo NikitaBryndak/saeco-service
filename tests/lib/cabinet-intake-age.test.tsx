@@ -29,7 +29,7 @@ function drawer(intakeAge: IntakeFixture, receivedAt: string | null, mode: Board
         ...base, description: "Не заварює каву", quote: null, actions: [], timeline: [], intakeAge, receivedAt,
     };
     vi.mocked(useJobDetail).mockReturnValue({ detail: data, reload: noop, benchBlocked: false, error: null });
-    return renderToStaticMarkup(<JobDrawer jobId={data.id} mode={mode} isAdmin={false} masters={[]} onClose={noop} onChanged={noop} />);
+    return renderToStaticMarkup(<JobDrawer jobId={data.id} mode={mode} masters={[]} onClose={noop} onChanged={noop} />);
 }
 
 describe("staff cabinet intake-age presentation", () => {

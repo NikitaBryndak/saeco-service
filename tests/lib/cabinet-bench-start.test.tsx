@@ -17,7 +17,7 @@ function drawer(extra: Partial<Detail> = {}, mode: BoardMode = "workshop", gate:
         createdAt: AT, updatedAt: AT, benchStartedAt: null, timeline: [], actions: [], ...extra,
     };
     vi.mocked(useJobDetail).mockReturnValue({ detail: data, reload: noop, ...gate });
-    return renderToStaticMarkup(<JobDrawer jobId={data.id} mode={mode} isAdmin={false} masters={[]} onClose={noop} onChanged={noop} />);
+    return renderToStaticMarkup(<JobDrawer jobId={data.id} mode={mode} masters={[]} onClose={noop} onChanged={noop} />);
 }
 
 describe("cabinet diagnostic bench start", () => {
@@ -31,9 +31,16 @@ describe("cabinet diagnostic bench start", () => {
         expect(approved).not.toContain("Почати діагностику");
     });
 
+    it("keeps the first diagnostic start separate from the work session and repair write-up", () => {
+        const html = drawer({ actions: ["start_bench", "start_work", "submit_writeup"] });
+        expect(html).toContain(">Почати діагностику</button>");
+        expect(html).toContain(">Почати роботу</button>");
+        expect(html).toContain(">Подати звіт про ремонт</button>");
+    });
+
     it("asks staff to confirm a start now, not the assignment", () => {
         const html = renderToStaticMarkup(<ActionForm name="start_bench" onClose={noop} ctx={{
-            jobId: "job", quoteVersion: null, proposedLines: [], isStaff: true, isAdmin: false, masters: [],
+            jobId: "job", quoteVersion: null, isStaff: true, masters: [],
             defaults: { brand: "Saeco", model: "Xelsis", serial: "", urgency: "normal", faultCategory: "" }, onDone: noop,
         }} />);
         expect(html).toContain("Підтвердьте, що починаєте діагностику зараз.");

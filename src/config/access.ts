@@ -39,11 +39,30 @@ export const ACCESS_GROUPS: AccessGroup[] = [
         pages: [{ slug: DIRECTOR_SCOPE, label: "Черга пристроїв", paths: ["/dashboard/director"] }],
     },
     {
+        slug: "service-management",
+        label: "Керування сервісом",
+        pages: [
+            { slug: "director-review", label: "Перевірка ремонтів", paths: ["/dashboard/director-review"] },
+            { slug: "resources", label: "Деталі й підмінні апарати", paths: ["/dashboard/resources"] },
+            { slug: "finance-analytics", label: "Фінансова аналітика", paths: ["/dashboard/analytics"] },
+        ],
+    },
+    {
+        slug: "finance",
+        label: "Фінанси",
+        pages: [
+            { slug: "books", label: "Розрахунки та облік", paths: ["/dashboard/books"] },
+            { slug: "cash-operations", label: "Касові операції", paths: ["/dashboard/cash"] },
+        ],
+    },
+    {
         slug: "admin",
         label: "Адміністрування",
         pages: [
             { slug: "users", label: "Користувачі", paths: ["/dashboard/admin/users"], adminOnly: true },
             { slug: "audit-log", label: "Журнал дій", paths: ["/dashboard/admin/audit-log"], adminOnly: true },
+            { slug: "bank-transfers", label: "Непідтверджені оплати", paths: ["/dashboard/admin/transfers"], adminOnly: true },
+            { slug: "account-ledger", label: "Бухгалтерський журнал", paths: ["/dashboard/admin/ledger"], adminOnly: true },
         ],
     },
 ];
@@ -82,11 +101,13 @@ export function findPageForPath(pathname: string): AccessPage | null {
     return best;
 }
 
-/** Seed permissions for the system roles. The accountant role arrives with the books pages in the money phase. */
+/** Seed permissions for the system roles. */
 export const SYSTEM_ROLE_SEEDS: Record<string, { name: string; description: string; groups: string[] }> = {
     client: { name: "Клієнт", description: "Власні замовлення", groups: ["client"] },
     manager: { name: "Менеджер", description: "Приймання, кошториси, видача", groups: ["front"] },
     master: { name: "Майстер", description: "Діагностика та ремонт", groups: ["workshop"] },
-    admin: { name: "Адміністратор", description: "Повний доступ", groups: ["client", "front", "workshop", "admin"] },
+    director: { name: "Директор", description: "Огляд сервісу та затвердження ремонтів", groups: ["front", "director", "service-management"] },
+    accountant: { name: "Бухгалтер", description: "Зв’язок із клієнтами, розрахунки та видача", groups: ["finance"] },
+    admin: { name: "Адміністратор", description: "Адміністрування, ремонти та фінанси", groups: ["client", "front", "workshop", "service-management", "finance", "admin"] },
 };
 export const SYSTEM_ROLE_SLUGS = Object.keys(SYSTEM_ROLE_SEEDS);

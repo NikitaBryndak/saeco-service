@@ -23,6 +23,7 @@ export default async function TrackPage({ params }: { params: Promise<{ token: s
     }
     const device = [view.device.brand, view.device.model].filter(Boolean).join(" ") || "Кавомашина";
     const canDecide = view.actions.includes("approve_quote") && view.quote;
+    const pickupAmount = view.status === "ready" && !view.cancelled ? view.payableKop ?? (view.quote?.approved ? view.quote.totalKop : undefined) : undefined;
 
     return (
         <Shell title={`Заявка ${view.number}`} subtitle={device} photo="/image/machine.jpg" position="50% 30%">
@@ -36,6 +37,14 @@ export default async function TrackPage({ params }: { params: Promise<{ token: s
                     {URGENCY_LABELS[view.urgency]}{view.faultCategory ? ` · ${FAULT_LABELS[view.faultCategory as FaultCategory] ?? view.faultCategory}` : ""} · оновлено {timeAgo(view.updatedAt)}
                 </p>
             </section>
+
+            {pickupAmount !== undefined && (
+                <section className="card p col" style={{ gap: 8 }} aria-labelledby="pickup-title">
+                    <h2 id="pickup-title">Готово до видачі</h2>
+                    <p>До сплати <strong className="num">{formatKop(pickupAmount)}</strong></p>
+                    <p className="mute">Зв’яжіться із сервісом, щоб узгодити видачу апарата.</p>
+                </section>
+            )}
 
             {view.quote && (
                 <section className="card p col" style={{ gap: 12 }} aria-labelledby="quote-title">

@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { MAX_NAME_LENGTH, MAX_PASSWORD_LENGTH, MIN_NAME_LENGTH, MIN_PASSWORD_LENGTH, OTP_LENGTH } from "@/config/constants";
-import { OTP_PURPOSES } from "@/models/phoneVerification";
+import { MAX_NAME_LENGTH, MAX_PASSWORD_LENGTH, MIN_NAME_LENGTH, MIN_PASSWORD_LENGTH, OTP_LENGTH, OTP_PURPOSES } from "@/config/constants";
 
 export const phoneField = z.string({ error: "Номер телефону обов'язковий" }).min(1, "Номер телефону обов'язковий").max(30, "Невірний формат номера телефону");
 

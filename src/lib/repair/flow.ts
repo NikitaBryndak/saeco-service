@@ -12,6 +12,7 @@ export interface FlowJob {
     assignedMaster: string | null;
     cancelled: boolean;
     hasDiagnosis: boolean;
+    hasWriteup?: boolean;
 }
 
 /** Legacy jobs may omit diagnosis or store null; only nonblank text is findings. */
@@ -23,7 +24,7 @@ export function ballWith(job: FlowJob): Ball {
     switch (job.status) {
         case "pool": return "manager"; // register the device
         case "received": return "workshop"; // a master has to take it (or the manager assigns one)
-        case "diagnosing": return job.hasDiagnosis ? "manager" : "workshop"; // findings in → manager prices it
+        case "diagnosing": return job.hasDiagnosis && !job.hasWriteup ? "manager" : "workshop";
         case "quoted": return "client";
         case "approved": return "workshop";
         case "in_repair": return "workshop";
@@ -42,12 +43,12 @@ export function nextStep(job: FlowJob): { ball: Ball; label: string } {
     const labels: Record<RepairStatus, string> = {
         pool: "Прийняти пристрій",
         received: job.assignedMaster ? "Очікує майстра" : "Потрібен майстер",
-        diagnosing: job.hasDiagnosis ? "Скласти кошторис" : "Діагностика",
+        diagnosing: job.hasWriteup ? "Доопрацювати відомість" : job.hasDiagnosis ? "Скласти кошторис" : "Діагностика",
         quoted: "Очікуємо рішення клієнта",
         approved: "Почати ремонт",
         in_repair: "Ремонт",
         waiting_parts: "Очікуємо запчастину",
-        qa: "Перевірка якості",
+        qa: job.hasWriteup ? "Перевірка директором" : "Перевірка",
         ready: "Чекає на видачу",
         paid: "Видати клієнту",
         closed: "Завершено",

@@ -40,7 +40,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         const file = form.get("file");
         if (!(file instanceof File)) return jsonResponse({ message: "Додайте файл у полі «file».", field: "file" }, 400);
         const meta = metaSchema.parse({ kind: form.get("kind") ?? undefined, caption: form.get("caption") ?? undefined, clientVisible: form.get("clientVisible") ?? undefined });
-        const created = await uploadAttachment((await params).id, { bytes: Buffer.from(await file.arrayBuffer()), name: file.name }, meta, access.actor);
+        const created = await uploadAttachment((await params).id, file, meta, access.actor);
         return jsonResponse(created, 201);
     } catch (error) {
         return handleError(error);

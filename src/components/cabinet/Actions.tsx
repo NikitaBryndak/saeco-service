@@ -4,42 +4,41 @@ import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { api } from "@/lib/client-api";
 import { needsBenchRefresh } from "@/components/cabinet/job-detail";
 import { ACCESSORIES, ACCESSORY_LABELS, FAULT_CATEGORIES, FAULT_LABELS, KNOWN_BRANDS, STAFF_APPROVAL_CHANNELS, URGENCIES, URGENCY_LABELS } from "@/config/repair";
-import QuoteEditor, { type QuoteDraft, type QuoteLineDraft } from "@/components/cabinet/QuoteEditor";
 import { useToast } from "@/components/cabinet/Toasts";
 import type { MasterLoad } from "@/lib/repair/stats";
 
 export interface ActionContext {
     jobId: string;
     quoteVersion: number | null;
-    proposedLines: QuoteLineDraft[];
+    jobVersion?: number;
     isStaff: boolean;
-    isAdmin: boolean;
     masters: MasterLoad[];
     defaults: { brand: string; model: string; serial: string; urgency: string; faultCategory: string };
     onDone: () => void;
 }
 
-type FieldType = "text" | "textarea" | "minutes" | "channel" | "master" | "urgency" | "brand" | "model" | "serial" | "fault" | "accessories";
+type FieldType = "text" | "textarea" | "channel" | "master" | "urgency" | "brand" | "model" | "serial" | "fault" | "accessories";
 interface Field { name: string; label: string; type: FieldType; required?: boolean }
 interface Def { label: string; danger?: boolean; primary?: boolean; fields: Field[]; confirm?: string }
 
 export const DEFS: Record<string, Def> = {
     register: { label: "Прийняти пристрій", primary: true, fields: [{ name: "brand", label: "Марка", type: "brand", required: true }, { name: "model", label: "Модель", type: "model" }, { name: "serial", label: "Серійний номер", type: "serial" }, { name: "faultCategory", label: "Несправність", type: "fault" }, { name: "urgency", label: "Терміновість", type: "urgency" }, { name: "accessories", label: "Залишено з апаратом", type: "accessories" }, { name: "note", label: "Нотатка при прийманні", type: "text" }] },
     claim: { label: "Взяти в роботу", primary: true, fields: [] },
+    start_work: { label: "Почати роботу", primary: true, fields: [] },
     assign: { label: "Призначити майстра", fields: [{ name: "masterPhone", label: "Майстер", type: "master", required: true }] },
     start_bench: { label: "Почати діагностику", fields: [], confirm: "Підтвердьте, що починаєте діагностику зараз. Призначення майстра не фіксує початок." },
     submit_findings: { label: "Результати діагностики", primary: true, fields: [{ name: "diagnosis", label: "Що знайдено", type: "textarea", required: true }] },
-    issue_quote: { label: "Скласти кошторис", primary: true, fields: [] },
     approve_quote: { label: "Погодити кошторис", primary: true, fields: [{ name: "channel", label: "Як клієнт повідомив", type: "channel", required: true }] },
     decline_quote: { label: "Відхилити кошторис", danger: true, fields: [{ name: "channel", label: "Як клієнт повідомив", type: "channel", required: true }, { name: "reason", label: "Причина", type: "text" }] },
     start_repair: { label: "Почати ремонт", primary: true, fields: [] },
     request_part: { label: "Потрібна запчастина", fields: [{ name: "note", label: "Яка саме", type: "text", required: true }] },
     parts_arrived: { label: "Запчастину отримано", primary: true, fields: [{ name: "note", label: "Нотатка", type: "text" }] },
-    submit_qa: { label: "Ремонт завершено", primary: true, fields: [{ name: "labourMinutes", label: "Витрачено, хв", type: "minutes", required: true }, { name: "workNote", label: "Що зроблено", type: "textarea", required: true }] },
+    submit_qa: { label: "Ремонт завершено", primary: true, fields: [], confirm: "Передати завершений ремонт на перевірку?" },
     qa_reject: { label: "На доопрацювання", danger: true, fields: [{ name: "reason", label: "Що виправити", type: "text", required: true }] },
     qa_accept: { label: "Прийняти: готово до видачі", primary: true, fields: [] },
-    mark_paid: { label: "Зарахувати оплату", primary: true, fields: [] },
-    close: { label: "Видати клієнту", primary: true, fields: [{ name: "handoverNote", label: "Нотатка", type: "text" }] },
+    submit_writeup: { label: "Подати звіт про ремонт", primary: true, fields: [] },
+    approve_writeup: { label: "Перевірити звіт", primary: true, fields: [] },
+    reject_writeup: { label: "Повернути на доопрацювання", danger: true, fields: [{ name: "reason", label: "Що потрібно виправити", type: "textarea", required: true }] },
     cancel: { label: "Скасувати заявку", danger: true, fields: [{ name: "reason", label: "Причина", type: "text", required: true }] },
     undo_cancel: { label: "Відмінити скасування", fields: [] },
 };
@@ -65,8 +64,7 @@ export function ActionForm({ name, ctx, onClose, onPendingChange }: { name: stri
     const submitting = useRef(false);
     const toast = useToast();
     const [values, setValues] = useState<Record<string, string>>({ brand: ctx.defaults.brand, model: ctx.defaults.model, serial: ctx.defaults.serial, faultCategory: ctx.defaults.faultCategory, urgency: ctx.defaults.urgency });
-    const [acc, setAcc] = useState<string[]>([]);
-    const [quote, setQuote] = useState<QuoteDraft | null>(null);
+    const [accessories, setAccessories] = useState<string[]>([]);
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const set = (k: string, v: string) => setValues((p) => ({ ...p, [k]: v }));
@@ -80,19 +78,16 @@ export function ActionForm({ name, ctx, onClose, onPendingChange }: { name: stri
         if (isBench && submitting.current) return;
         const body: Record<string, unknown> = { action: name };
         for (const f of def.fields) {
-            if (f.type === "accessories") { if (acc.length) body.accessories = acc; continue; }
-            const v = (values[f.name] ?? "").trim();
-            if (v) body[f.name] = f.type === "minutes" ? Number(v) : v;
+            const v = values[f.name]?.trim();
+            if (v) body[f.name] = v;
         }
         if (name === "register") {
             body.device = { brand: values.brand ?? "", model: values.model ?? "", serial: values.serial ?? "" };
+            if (accessories.length) body.accessories = accessories;
             delete body.brand; delete body.model; delete body.serial;
         }
-        if (name === "issue_quote") {
-            if (!quote) return setError("Заповніть кошторис коректно.");
-            Object.assign(body, quote);
-        }
         if (name === "approve_quote" || name === "decline_quote") body.version = ctx.quoteVersion;
+        if (name === "reject_writeup") body.jobVersion = ctx.jobVersion;
         submitting.current = true;
         setPending(true);
         onPendingChange?.(true);
@@ -121,8 +116,19 @@ export function ActionForm({ name, ctx, onClose, onPendingChange }: { name: stri
         <form ref={formRef} tabIndex={isBench ? -1 : undefined} onSubmit={submit} className="sub" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 14 }} aria-label={def.label} aria-describedby={def.confirm ? promptId : undefined}>
             <h3>{def.label}</h3>
             {def.confirm && <p id={promptId} className="mute">{def.confirm}</p>}
-            {name === "issue_quote" && <QuoteEditor initial={ctx.proposedLines} isAdmin={ctx.isAdmin} onChange={setQuote} />}
-            {fields.map((f) => (
+            {fields.map((f) => f.type === "accessories" ? (
+                <fieldset key={f.name} className="fld">
+                    <legend>{f.label}</legend>
+                    <div className="row wrapf" style={{ gap: "8px 18px" }}>
+                        {ACCESSORIES.map((accessory) => (
+                            <label key={accessory} className="chk">
+                                <input type="checkbox" checked={accessories.includes(accessory)} onChange={(e) => setAccessories((current) => e.target.checked ? [...current, accessory] : current.filter((value) => value !== accessory))} />
+                                {ACCESSORY_LABELS[accessory]}
+                            </label>
+                        ))}
+                    </div>
+                </fieldset>
+            ) : (
                 <div key={f.name} className="fld">
                     <label htmlFor={`f-${f.name}`}>{f.label}</label>
                     {f.type === "textarea" ? (
@@ -141,12 +147,6 @@ export function ActionForm({ name, ctx, onClose, onPendingChange }: { name: stri
                             <option value="">Не вказано</option>
                             {FAULT_CATEGORIES.map((c) => <option key={c} value={c}>{FAULT_LABELS[c]}</option>)}
                         </select>
-                    ) : f.type === "accessories" ? (
-                        <div className="row wrapf" style={{ gap: "8px 18px" }}>
-                            {ACCESSORIES.map((a) => (
-                                <label key={a} className="chk"><input type="checkbox" checked={acc.includes(a)} onChange={(e) => setAcc((p) => (e.target.checked ? [...p, a] : p.filter((x) => x !== a)))} /> {ACCESSORY_LABELS[a]}</label>
-                            ))}
-                        </div>
                     ) : f.type === "master" ? (
                         <select id={`f-${f.name}`} required className="in" value={values[f.name] ?? ""} onChange={(e) => set(f.name, e.target.value)}>
                             <option value="">Оберіть майстра…</option>
@@ -154,7 +154,7 @@ export function ActionForm({ name, ctx, onClose, onPendingChange }: { name: stri
                         </select>
                     ) : (
                         <>
-                            <input id={`f-${f.name}`} required={f.required} list={f.type === "brand" ? "brands" : undefined} inputMode={f.type === "minutes" ? "numeric" : undefined} className="in" value={values[f.name] ?? ""} onChange={(e) => set(f.name, e.target.value)} />
+                            <input id={`f-${f.name}`} required={f.required} list={f.type === "brand" ? "brands" : undefined} className="in" value={values[f.name] ?? ""} onChange={(e) => set(f.name, e.target.value)} />
                             {f.type === "brand" && <datalist id="brands">{KNOWN_BRANDS.map((b) => <option key={b} value={b} />)}</datalist>}
                         </>
                     )}

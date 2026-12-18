@@ -13,7 +13,7 @@ import User from "@/models/user";
 import AuditLog from "@/models/auditLog";
 import { sendSMS } from "@/lib/sms";
 import { invalidateRoleCache } from "@/lib/role-cache";
-import { makeCast, makeUser, signInAs, jsonRequest, params, TEST_PASSWORD, PHONES, type TestUser } from "../helpers";
+import { makeCast, makeUser, signInAs, jsonRequest, photoCreationRequest, params, TEST_PASSWORD, PHONES, type TestUser } from "../helpers";
 
 let cast: Awaited<ReturnType<typeof makeCast>>;
 beforeEach(async () => {
@@ -22,7 +22,8 @@ beforeEach(async () => {
 });
 
 const call = async (h: (r: NextRequest) => Promise<Response>, url: string, method = "GET", body?: unknown) => {
-    const res = await h(jsonRequest(url, method, body) as NextRequest);
+    const request = h === jobsPost ? photoCreationRequest(url, body as Record<string, unknown>) : jsonRequest(url, method, body);
+    const res = await h(request as NextRequest);
     return { status: res.status, body: await res.json() };
 };
 const patch = async (phone: string, body: unknown) => {

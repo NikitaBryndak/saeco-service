@@ -13,11 +13,14 @@ import type { BoardMode, ListItem } from "@/components/cabinet/types";
 import type { MasterLoad } from "@/lib/repair/stats";
 
 /** One job in a list or a kanban column, with the next move and (where useful) a one-click action. */
-export default function JobCard({ job, mode, selected, masters, onOpen, onChanged }: { job: ListItem; mode: BoardMode; selected: boolean; masters: MasterLoad[]; onOpen: () => void; onChanged: () => void }) {
+const intakeDate = new Intl.DateTimeFormat("uk-UA", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Kyiv" });
+
+export default function JobCard({ job, mode, now, selected, masters, onOpen, onChanged }: { job: ListItem; mode: BoardMode; now?: number; selected: boolean; masters: MasterLoad[]; onOpen: () => void; onChanged: () => void }) {
     const toast = useToast();
     const [busy, setBusy] = useState(false);
     const device = [job.device.brand, job.device.model].filter(Boolean).join(" ") || "Пристрій не вказано";
     const unclaimed = job.status === "received" && !job.cancelled && !job.assignedMasterName;
+    const received = job.receivedAt;
 
     async function act(body: Record<string, unknown>, ok: string) {
         setBusy(true);
@@ -35,11 +38,12 @@ export default function JobCard({ job, mode, selected, masters, onOpen, onChange
                 {job.followUp && <span className="chip warn">Нагадати</span>}
                 {job.urgency === "urgent" && !job.overdue && <span className="chip ac">Терміново</span>}
                 {mode !== "client" && job.intakeAge && <IntakeAgeChip age={job.intakeAge} />}
-                <span className="sp mute nw" style={{ fontSize: 12.5 }} title={job.updatedAt}><Clock size={12} style={{ display: "inline", verticalAlign: "-1px" }} aria-hidden="true" /> {timeAgo(job.updatedAt)}</span>
+                <span className="sp mute nw" style={{ fontSize: 12.5 }} title={job.updatedAt}><Clock size={12} style={{ display: "inline", verticalAlign: "-1px" }} aria-hidden="true" /> {timeAgo(job.updatedAt, now === undefined ? undefined : new Date(now))}</span>
             </div>
             <div className="d">{device}{mode !== "client" && <span className="mute" style={{ fontWeight: 500 }}> · {job.clientName}</span>}</div>
             {!job.cancelled && <div className="nx">{job.next.label}</div>}
             <div className="m">
+                {received && mode !== "client" && <time dateTime={received}>Прийнято {intakeDate.format(new Date(received))} · Київ</time>}
                 {job.faultCategory && <span>{FAULT_LABELS[job.faultCategory as FaultCategory] ?? job.faultCategory}</span>}
                 {job.assignedMasterName && mode !== "client" && <span>{job.assignedMasterName}</span>}
                 {job.totalKop !== null && <span className="num">{formatKop(job.totalKop)}</span>}
@@ -58,7 +62,7 @@ export default function JobCard({ job, mode, selected, masters, onOpen, onChange
                     </select>
                 </div>
             )}
-            {job.status === "approved" && mode === "workshop" && <span className="mute" style={{ fontSize: 12.5 }}><Wrench size={12} style={{ display: "inline", verticalAlign: "-1px" }} aria-hidden="true" /> Кошторис погоджено — можна починати</span>}
+            {job.status === "approved" && mode === "workshop" && <span className="mute" style={{ fontSize: 12.5 }}><Wrench size={12} style={{ display: "inline", verticalAlign: "-1px" }} aria-hidden="true" /> Ремонт погоджено — можна починати</span>}
         </div>
     );
 }

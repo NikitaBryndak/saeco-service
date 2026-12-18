@@ -1,4 +1,4 @@
-import { ClipboardList, LayoutDashboard, Wrench, Users, ScrollText, type LucideIcon } from "lucide-react";
+import { ClipboardList, ClipboardCheck, LayoutDashboard, Package, Wallet, Wrench, Users, ScrollText, type LucideIcon } from "lucide-react";
 import { ACCESS_GROUPS } from "@/config/access";
 import { SYSTEM_ROLE_SEEDS } from "@/config/access";
 
@@ -6,8 +6,14 @@ export const PAGE_ICONS: Record<string, LucideIcon> = {
     "my-orders": ClipboardList,
     "front-jobs": LayoutDashboard,
     "workshop-queue": Wrench,
+    "director-review": ClipboardCheck,
+    resources: Package,
+    books: Wallet,
+    "cash-operations": Wallet,
     users: Users,
     "audit-log": ScrollText,
+    "bank-transfers": Wallet,
+    "account-ledger": ScrollText,
 };
 
 export interface NavPage { slug: string; label: string; href: string; group: string }

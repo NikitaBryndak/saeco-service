@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import mongoose, { Schema } from "mongoose";
-import { ACCESSORIES, CANCELLATION_KINDS, FAULT_CATEGORIES, JOB_SOURCES, QUOTE_LINE_KINDS, REPAIR_STATUSES, URGENCIES, type Accessory, type FaultCategory, type RepairStatus, type Urgency, type JobSource, type ApprovalChannel, type CancellationKind } from "@/config/repair";
+import { ACCESSORIES, CANCELLATION_KINDS, FAULT_CATEGORIES, JOB_SOURCES, MISSING_ACCESSORIES, QUOTE_LINE_KINDS, REPAIR_STATUSES, URGENCIES, type Accessory, type FaultCategory, type MissingAccessory, type RepairStatus, type Urgency, type JobSource, type ApprovalChannel, type CancellationKind } from "@/config/repair";
 import type { QuoteLine } from "@/lib/repair/quote";
 
 export interface IQuote {
@@ -19,6 +19,15 @@ export interface IQuote {
     approvedAt?: Date;
     approvedBy?: string;
     approvalChannel?: ApprovalChannel;
+}
+
+export interface RepairWriteup {
+    from: "diagnosing" | "in_repair";
+    lines: { kind: "work" | "part"; title: string; qty: number; unitPriceKop: number; catalogId?: string }[];
+    totalKop: number;
+    discountKop: number;
+    consentChannel?: "phone" | "in_person";
+    approvedAt?: Date;
 }
 
 export interface ICancellation {
@@ -50,12 +59,15 @@ export interface IServiceJob {
     urgency: Urgency;
     faultCategory: FaultCategory | "";
     accessories: Accessory[];
+    missingAccessories?: MissingAccessory[];
     status: RepairStatus;
     assignedMaster: string | null;
     assignedMasterName: string;
     diagnosis: string;
     proposedLines: QuoteLine[];
     quote: IQuote | null;
+    repairWriteup?: RepairWriteup;
+    reservedParts?: { partId: string; quantity: number }[];
     intakeNote?: string;
     partNote?: string;
     labourMinutes?: number;
@@ -110,6 +122,23 @@ const quoteSchema = new Schema(
     { _id: false },
 );
 
+const writeupLineSchema = new Schema({
+    kind: { type: String, enum: ["work", "part"], required: true },
+    title: { type: String, required: true },
+    qty: { type: Number, required: true },
+    unitPriceKop: { type: Number, required: true },
+    catalogId: String,
+}, { _id: false });
+
+const repairWriteupSchema = new Schema({
+    from: { type: String, enum: ["diagnosing", "in_repair"], required: true },
+    lines: { type: [writeupLineSchema], required: true },
+    totalKop: { type: Number, required: true },
+    discountKop: { type: Number, required: true },
+    consentChannel: { type: String, enum: ["phone", "in_person"] },
+    approvedAt: Date,
+}, { _id: false });
+
 const cancellationSchema = new Schema(
     {
         kind: { type: String, enum: CANCELLATION_KINDS, required: true },
@@ -147,12 +176,15 @@ const serviceJobSchema = new Schema(
         urgency: { type: String, enum: URGENCIES, default: "normal" },
         faultCategory: { type: String, enum: [...FAULT_CATEGORIES, ""], default: "" },
         accessories: { type: [{ type: String, enum: ACCESSORIES }], default: [] },
+        missingAccessories: { type: [{ type: String, enum: MISSING_ACCESSORIES }], default: undefined },
         status: { type: String, enum: REPAIR_STATUSES, required: true, default: "pool" },
         assignedMaster: { type: String, default: null },
         assignedMasterName: { type: String, default: "" },
         diagnosis: { type: String, default: "" },
         proposedLines: { type: [lineSchema], default: [] },
         quote: { type: quoteSchema, default: null },
+        repairWriteup: repairWriteupSchema,
+        reservedParts: { type: [new Schema({ partId: String, quantity: Number }, { _id: false })], default: undefined },
         intakeNote: String,
         partNote: String,
         labourMinutes: Number,
@@ -176,6 +208,7 @@ const serviceJobSchema = new Schema(
 );
 
 serviceJobSchema.index({ status: 1, createdAt: -1 });
+serviceJobSchema.index({ status: 1, "device.brand": 1, readyAt: -1 }, { collation: { locale: "en", strength: 2 } });
 serviceJobSchema.index({ assignedMaster: 1, status: 1 });
 serviceJobSchema.index({ clientPhone: 1, createdAt: -1 });
 serviceJobSchema.index({ slaDueAt: 1 }, { sparse: true });

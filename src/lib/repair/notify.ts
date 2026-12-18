@@ -2,6 +2,7 @@ import type mongoose from "mongoose";
 import type { ActionName } from "@/lib/repair/schemas";
 import { createNotifications, phonesWithScope, type NewNotification } from "@/lib/notifications";
 import { notifyText } from "@/config/message-templates";
+import { PAGE_BY_SLUG } from "@/config/access";
 import User from "@/models/user";
 
 interface JobForNotify {
@@ -33,8 +34,11 @@ export async function notifyForEvent(job: JobForNotify, kind: ActionName | "crea
             case "approve_quote": recipients = [...master(), ...issuer()]; message = notifyText.quoteApproved(job.number); break;
             case "decline_quote": recipients = [...master(), ...issuer()]; message = notifyText.quoteDeclined(job.number); break;
             case "request_part": recipients = await front(); message = notifyText.partRequested(job.number); break;
-            case "submit_qa": recipients = await front(); message = notifyText.qaRequested(job.number); break;
+            case "submit_qa":
+            case "submit_writeup": recipients = await phonesWithScope("director-review"); message = notifyText.qaRequested(job.number); link = PAGE_BY_SLUG["director-review"].paths[0]; break;
+            case "reject_writeup":
             case "qa_reject": recipients = master(); message = notifyText.qaRejected(job.number); link = "/dashboard/workshop"; break;
+            case "approve_writeup": recipients = master(); message = `${job.number}: роботи й запчастини погоджено. Можна почати ремонт.`; link = "/dashboard/workshop"; break;
             case "qa_accept": recipients = await clientUser(); message = notifyText.ready(job.number); link = "/dashboard/orders"; break;
             case "cancel": recipients = [...master(), ...(await clientUser())]; message = notifyText.cancelled(job.number); break;
             default: return;

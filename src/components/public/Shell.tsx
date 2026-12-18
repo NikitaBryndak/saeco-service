@@ -3,7 +3,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/cabinet/ui";
 
 /** Frame for the standalone public pages (request, tracking, sign-in…): same tokens and header band as the cabinet. */
-export default function Shell({ title, subtitle, photo, position, children, wide = false }: { title: string; subtitle?: string; photo?: string; position?: string; children: React.ReactNode; wide?: boolean }) {
+export default function Shell({ title, subtitle, photo, position, children, wide = false }: { title?: string; subtitle?: string; photo?: string; position?: string; children: React.ReactNode; wide?: boolean }) {
     return (
         <div className="cab">
             <div className="top" style={{ justifyContent: "space-between" }}>
@@ -13,7 +13,7 @@ export default function Shell({ title, subtitle, photo, position, children, wide
                 <Link href="/" className="mute" style={{ fontSize: 14 }}>← На сайт</Link>
             </div>
             <main className="page" style={{ maxWidth: wide ? 1000 : 720 }}>
-                <PageHeader title={title} lead={subtitle} photo={photo} position={position} />
+                {title && <PageHeader title={title} lead={subtitle} photo={photo} position={position} />}
                 {children}
             </main>
         </div>

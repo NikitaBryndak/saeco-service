@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import mongoose from "mongoose";
 import JobAttachment from "@/models/jobAttachment";
@@ -7,7 +6,8 @@ import ServiceJob from "@/models/serviceJob";
 import { connectToDatabase } from "@/lib/mongodb";
 import { logAudit } from "@/lib/audit";
 import { ATTACHMENT_KIND_LABELS, ATTACHMENT_LIMITS, type AttachmentKind } from "@/config/repair";
-import { RepairError, visibilityFilter } from "@/lib/repair/service";
+import { preparePhoto, RepairError, visibilityFilter } from "@/lib/repair/service";
+import { photoBucket, storePhoto } from "@/lib/repair/photo-storage";
 import type { RepairActor } from "@/lib/repair/rules";
 import type { JobDoc } from "@/lib/repair/views";
 
@@ -16,25 +16,6 @@ import type { JobDoc } from "@/lib/repair/views";
  * and the browser downsizes images before upload so a request stays under the ~4.5 MB serverless body limit.
  * The file type is decided by its magic bytes, never by the name or the declared content type.
  */
-
-const BUCKET = "jobfiles";
-type ImageType = "image/jpeg" | "image/png" | "image/webp";
-const EXT: Record<ImageType, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-
-export function sniffImage(bytes: Uint8Array): ImageType | null {
-    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
-    if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return "image/png";
-    if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
-    return null;
-}
-
-const bucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db!, { bucketName: BUCKET });
-
-/** Display name only (never used as a path): drops directories and control characters, caps the length. */
-export function safeDisplayName(name: string): string {
-    const base = name.split(/[\\/]/).pop() ?? "";
-    return base.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, "").trim().slice(0, 80);
-}
 
 const canSee = (actor: RepairActor) => actor.scopes.includes("front-jobs") || actor.scopes.includes("workshop-queue");
 
@@ -57,42 +38,42 @@ const present = (a: { _id: unknown; kind: string; caption: string; clientVisible
     mine: a.uploadedBy === actor.phone,
 });
 
+function warrantyProtected(job: JobDoc): boolean {
+    if (job.status === "ready" || job.status === "paid") return true;
+    if (job.status !== "closed") return false;
+    if (!job.closedAt) return true;
+    const until = new Date(job.closedAt);
+    until.setUTCMonth(until.getUTCMonth() + 6);
+    return until.getTime() > Date.now();
+}
+
 export async function listAttachments(jobId: string, actor: RepairActor) {
     const job = await visibleJob(jobId, actor);
     const filter = { jobId: job._id, ...(canSee(actor) ? {} : { clientVisible: true }) };
     const items = await JobAttachment.find(filter).sort({ createdAt: 1, _id: 1 }).lean();
-    return { items: items.map((a) => present(a, actor)), canUpload: canUpload(job, actor), limit: ATTACHMENT_LIMITS.maxPerJob };
+    return { items: items.map((a) => present(a, actor)), canUpload: canUpload(job, actor), limit: ATTACHMENT_LIMITS.maxPerJob, ...(canSee(actor) ? { warrantyProtected: warrantyProtected(job) } : {}) };
 }
 
-export async function uploadAttachment(jobId: string, file: { bytes: Buffer; name: string }, meta: { kind: AttachmentKind; caption: string; clientVisible: boolean }, actor: RepairActor) {
+export async function uploadAttachment(jobId: string, file: File, meta: { kind: AttachmentKind; caption: string; clientVisible: boolean }, actor: RepairActor) {
     const job = await visibleJob(jobId, actor);
     if (!canUpload(job, actor)) throw new RepairError(403, "forbidden", "Недостатньо прав для завантаження фото.");
-    if (file.bytes.length === 0) throw new RepairError(400, "empty_file", "Файл порожній.");
-    if (file.bytes.length > ATTACHMENT_LIMITS.maxBytes) throw new RepairError(400, "too_large", `Файл завеликий (максимум ${Math.round(ATTACHMENT_LIMITS.maxBytes / 1_000_000)} МБ).`);
-    const type = sniffImage(file.bytes);
-    if (!type) throw new RepairError(400, "bad_type", "Підтримуються лише зображення JPEG, PNG та WebP.");
+    const photo = await preparePhoto(file);
     if ((await JobAttachment.countDocuments({ jobId: job._id })) >= ATTACHMENT_LIMITS.maxPerJob) {
         throw new RepairError(409, "too_many", `До заявки можна додати не більше ${ATTACHMENT_LIMITS.maxPerJob} фото.`);
     }
 
-    const storedName = `${job._id.toString()}/${randomUUID()}.${EXT[type]}`;
-    const fileId = await new Promise<mongoose.Types.ObjectId>((resolve, reject) => {
-        const up = bucket().openUploadStream(storedName, { contentType: type, metadata: { jobId: job._id.toString() } });
-        up.on("error", reject);
-        up.on("finish", () => resolve(up.id as mongoose.Types.ObjectId));
-        up.end(file.bytes);
-    });
+    const stored = await storePhoto(job._id, photo);
     try {
         const doc = await JobAttachment.create({
-            jobId: job._id, number: job.number, fileId, contentType: type, size: file.bytes.length, kind: meta.kind, caption: meta.caption.slice(0, 200),
-            clientVisible: meta.clientVisible, originalName: safeDisplayName(file.name), uploadedBy: actor.phone, uploadedByName: actor.name,
+            ...stored, jobId: job._id, number: job.number, kind: meta.kind, caption: meta.caption.slice(0, 200),
+            clientVisible: meta.clientVisible, uploadedBy: actor.phone, uploadedByName: actor.name,
         });
         await JobEvent.create([{ jobId: job._id, number: job.number, at: new Date(), kind: "attachment", byPhone: actor.phone, byName: actor.name, byRole: actor.role, fromStatus: job.status, toStatus: job.status, text: `Додано фото: ${ATTACHMENT_KIND_LABELS[meta.kind]}`, publicLabel: null, data: { attachmentId: String(doc._id) } }]);
-        await logAudit({ action: "repair.attachment_added", entityType: "repair-job", entityId: job._id.toString(), userId: actor.phone, userPhone: actor.phone, userName: actor.name, details: { number: job.number, size: file.bytes.length, kind: meta.kind } });
+        await logAudit({ action: "repair.attachment_added", entityType: "repair-job", entityId: job._id.toString(), userId: actor.phone, userPhone: actor.phone, userName: actor.name, details: { number: job.number, size: stored.size, kind: meta.kind } });
         return present(doc, actor);
     } catch (error) {
         // Never leave orphaned bytes behind if the metadata could not be saved.
-        await bucket().delete(fileId).catch(() => undefined);
+        await photoBucket().delete(stored.fileId).catch(() => undefined);
         throw error;
     }
 }
@@ -109,7 +90,7 @@ async function loadOwned(jobId: string, attachmentId: string, actor: RepairActor
 export async function readAttachment(jobId: string, attachmentId: string, actor: RepairActor) {
     const { att } = await loadOwned(jobId, attachmentId, actor);
     const chunks: Buffer[] = [];
-    for await (const chunk of bucket().openDownloadStream(att.fileId)) chunks.push(chunk as Buffer);
+    for await (const chunk of photoBucket().openDownloadStream(att.fileId)) chunks.push(chunk as Buffer);
     return { bytes: Buffer.concat(chunks), contentType: att.contentType, name: att.originalName };
 }
 
@@ -129,7 +110,8 @@ export async function deleteAttachment(jobId: string, attachmentId: string, acto
     const { job, att } = await loadOwned(jobId, attachmentId, actor);
     const own = actor.scopes.includes("workshop-queue") && att.uploadedBy === actor.phone;
     if (!actor.scopes.includes("front-jobs") && !own) throw new RepairError(403, "forbidden", "Недостатньо прав для цієї дії.");
-    await bucket().delete(att.fileId).catch(() => undefined);
+    if (warrantyProtected(job)) throw new RepairError(409, "warranty_photo", "Фото зберігається шість місяців після видачі апарата.");
+    await photoBucket().delete(att.fileId).catch(() => undefined);
     await JobAttachment.deleteOne({ _id: att._id });
     await logAudit({ action: "repair.attachment_deleted", entityType: "repair-job", entityId: job._id.toString(), userId: actor.phone, userPhone: actor.phone, userName: actor.name, details: { number: job.number, attachmentId } });
     return { deleted: true };

@@ -89,6 +89,15 @@
   .in.s { height: 38px; font-size: 14px; }
   .chk { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; color: var(--soft); cursor: pointer; } .chk input { width: 18px; height: 18px; accent-color: var(--ac); }
   .frm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } .frm .f2 { grid-column: 1 / -1; }
+  .intake-parts { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+  .intake-parts legend { padding: 0; margin-bottom: 6px; color: var(--soft); font-size: 12.5px; font-weight: 700; }
+  .intake-parts .row { gap: 6px 18px; }
+  .intake-parts .chk { min-height: 28px; }
+  input.intake-photo { padding: 5px 8px; }
+  .intake-photo::file-selector-button { padding: 6px 10px; margin-inline-end: 10px; border: 1px solid var(--line2); border-radius: 7px; background: var(--s3); color: var(--ink); font: inherit; cursor: pointer; }
+  h1.request-confirmation { display: grid; place-items: center; min-height: clamp(220px, 42vh, 360px); padding: 32px 16px; font-size: clamp(2.5rem, 8vw, 4.5rem); }
+  .request-confirmation a { text-decoration: underline; text-decoration-thickness: .04em; text-underline-offset: .15em; text-decoration-color: var(--mute); }
+  .request-confirmation a:hover { text-decoration-color: currentColor; }
 
   /* ── tabs / segmented ── */
   .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -135,6 +144,17 @@
   /* ── drawer / modal / toast / empty / skeleton ── */
   .overlay { position: fixed; inset: 0; background: rgb(0 0 0 / .55); z-index: 80; animation: fade 160ms ease-out; }
   .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 100vw); z-index: 90; background: var(--bg); border-left: 1px solid var(--line2); display: flex; flex-direction: column; animation: slide 260ms var(--ease); box-shadow: -20px 0 60px rgb(0 0 0 / .5); }
+  .job-detail-tabs { padding: 8px 22px; border-bottom: 1px solid var(--line); }
+  .job-detail-tabs .tab { min-height: 44px; }
+  .job-next { gap: 12px; padding: 12px 14px; border: 1px solid var(--line2); border-radius: 12px; background: var(--s1); }
+  .job-next small { display: block; margin-bottom: 2px; }
+  .job-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 18px; align-items: start; }
+  .job-detail-section { min-width: 0; }
+  .job-detail-section h3 { font-size: 15px; padding: 0 0 8px; border-bottom: 1px solid var(--line2); }
+  .job-detail-section dl { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 9px 10px; padding: 11px 0 0; margin: 0; font-size: 14px; }
+  .job-detail-section dt { color: var(--mute); }
+  .job-detail-section dd { margin: 0; overflow-wrap: anywhere; }
+  .job-detail-phone { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
   .drawer > header { padding: 18px 22px 0; display: flex; gap: 12px; align-items: flex-start; } .drawer > .body { padding: 18px 22px 28px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 18px; } .drawer > footer { padding: 14px 22px; border-top: 1px solid var(--line); background: var(--bg2); display: flex; flex-wrap: wrap; gap: 8px; }
   .dl { display: grid; grid-template-columns: 150px 1fr; gap: 10px 16px; font-size: 14px; } .dl dt { color: var(--mute); } .dl dd { margin: 0; word-break: break-word; }
   .toasts { position: fixed; right: 20px; bottom: 20px; z-index: 120; display: flex; flex-direction: column; gap: 10px; max-width: min(380px, calc(100vw - 32px)); }

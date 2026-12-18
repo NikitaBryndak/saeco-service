@@ -7,10 +7,11 @@ import { api } from "@/lib/client-api";
 import { formatDateTime } from "@/lib/client-api";
 import { formatKop } from "@/shared/money";
 import { timeAgo } from "@/lib/format";
-import { ACCESSORY_LABELS, BALL_LABELS, FAULT_LABELS, QUOTE_LINE_LABELS, URGENCY_LABELS, type Accessory, type FaultCategory } from "@/config/repair";
+import { ACCESSORY_LABELS, BALL_LABELS, FAULT_LABELS, MISSING_ACCESSORY_LABELS, QUOTE_LINE_LABELS, URGENCY_LABELS, type Accessory, type FaultCategory } from "@/config/repair";
 import { ActionButtons, ActionForm, type ActionContext } from "@/components/cabinet/Actions";
 import { drawerActions, useJobDetail } from "@/components/cabinet/job-detail";
 import IntakeAgeChip from "@/components/cabinet/IntakeAgeChip";
+import RepairWriteupForm from "@/components/cabinet/RepairWriteupForm";
 import PhotosTab from "@/components/cabinet/PhotosTab";
 import { Skeleton, Stepper, StatusChip } from "@/components/cabinet/ui";
 import { useToast } from "@/components/cabinet/Toasts";
@@ -19,14 +20,14 @@ import type { MasterLoad } from "@/lib/repair/stats";
 
 type Tab = "overview" | "photos" | "history" | "client";
 
-type DrawerProps = { jobId: string; mode: BoardMode; isAdmin: boolean; masters: MasterLoad[]; onClose: () => void; onChanged: () => void };
+type DrawerProps = { jobId: string; mode: BoardMode; masters: MasterLoad[]; onClose: () => void; onChanged: () => void };
 
 /** Slide-over with everything about one job: overview and next move, photos, timeline with notes, the client's and machine's history. */
 export default function JobDrawer(props: DrawerProps) {
     return <JobDrawerContent key={props.jobId} {...props} />;
 }
 
-function JobDrawerContent({ jobId, mode, isAdmin, masters, onClose, onChanged }: DrawerProps) {
+function JobDrawerContent({ jobId, mode, masters, onClose, onChanged }: DrawerProps) {
     const { detail: d, error, benchBlocked, reload } = useJobDetail(jobId);
     const [tab, setTab] = useState<Tab>("overview");
     const [action, setAction] = useState<string | null>(null);
@@ -46,13 +47,15 @@ function JobDrawerContent({ jobId, mode, isAdmin, masters, onClose, onChanged }:
     }, []);
 
     useEffect(() => {
-        const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog:modal")) onClose();
+        };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
     }, [onClose]);
 
     const isStaff = mode !== "client";
-    const actions = drawerActions(d, isStaff, benchBlocked);
+    const actions = drawerActions(d, isStaff, benchBlocked)?.filter((name) => name !== "revise_writeup" && name !== "issue_quote");
     const refresh = (afterBench = false) => { reload(afterBench); onChanged(); };
     function closeBench(refreshing = false) {
         if (benchPanel.current?.contains(document.activeElement)) {
@@ -62,8 +65,8 @@ function JobDrawerContent({ jobId, mode, isAdmin, masters, onClose, onChanged }:
         setAction((active) => active === "start_bench" ? null : active);
     }
     const actionContext: ActionContext | null = d && {
-        jobId: d.id, quoteVersion: d.quote?.version ?? null, proposedLines: d.proposedLines ?? [], isStaff, isAdmin, masters,
-        defaults: { brand: d.device.brand, model: d.device.model, serial: d.device.serial ?? "", urgency: d.urgency, faultCategory: d.faultCategory ?? "" }, onDone: () => refresh(),
+        jobId: d.id, jobVersion: d.version, quoteVersion: d.quote?.version ?? null, isStaff, masters,
+        defaults: { brand: d.device.brand, model: d.device.model, serial: d.device.serial ?? "", urgency: d.urgency, faultCategory: d.faultCategory ?? "" }, onDone: refresh,
     };
     const tabs: Array<[Tab, string, React.ReactNode]> = [["overview", "Огляд", null], ["photos", "Фото", <Camera key="c" size={14} aria-hidden="true" />], ["history", "Історія", <Clock key="h" size={14} aria-hidden="true" />]];
     if (mode === "front") tabs.push(["client", "Клієнт і апарат", <User key="u" size={14} aria-hidden="true" />]);
@@ -71,7 +74,7 @@ function JobDrawerContent({ jobId, mode, isAdmin, masters, onClose, onChanged }:
     return (
         <>
             <div className="overlay" onClick={onClose} aria-hidden="true" />
-            <aside className="drawer" role="dialog" aria-modal="true" aria-label={d ? `Заявка ${d.number}` : "Заявка"}>
+            <aside className="drawer job-detail" role="dialog" aria-modal="true" aria-label={d ? `Заявка ${d.number}` : "Заявка"}>
                 <header>
                     <div style={{ minWidth: 0 }}>
                         {d ? (
@@ -88,7 +91,7 @@ function JobDrawerContent({ jobId, mode, isAdmin, masters, onClose, onChanged }:
                     <button ref={closeRef} type="button" className="ib sp" aria-label="Закрити" onClick={onClose}><X size={18} aria-hidden="true" /></button>
                 </header>
 
-                <div style={{ padding: "14px 22px 0" }}>
+                <div className="job-detail-tabs">
                     <div className="tabs" role="tablist" aria-label="Розділи заявки">
                         {tabs.map(([key, label, icon]) => (
                             <button key={key} type="button" role="tab" aria-selected={tab === key} className={`tab lt${tab === key ? " on" : ""}`} onClick={() => setTab(key)}>{icon}{label}</button>
@@ -99,14 +102,18 @@ function JobDrawerContent({ jobId, mode, isAdmin, masters, onClose, onChanged }:
                 <div className="body">
                     {error && <p role="alert" style={{ color: "var(--bad)" }}>{error}</p>}
                     {!d && !error && <Skeleton h={90} count={4} />}
-                    {actionContext && action && action !== "start_bench" && actions?.includes(action) && <ActionForm key={action} name={action} onClose={() => setAction(null)} ctx={actionContext} />}
-                    {d && tab === "overview" && <Overview d={d} mode={mode} />}
+                    {d && actionContext && action && action !== "start_bench" && actions?.includes(action) && (
+                        action === "submit_writeup" || action === "approve_writeup"
+                            ? <RepairWriteupForm key={action} job={d} review={action === "approve_writeup"} onClose={() => setAction(null)} onDone={refresh} />
+                            : <ActionForm key={action} name={action} onClose={() => setAction(null)} ctx={actionContext} />
+                    )}
+                    {d && tab === "overview" && <Overview d={d} mode={mode} onReview={actions?.includes("approve_writeup") ? () => setAction("approve_writeup") : undefined} />}
                     {d && tab === "photos" && <PhotosTab jobId={d.id} isFront={mode === "front"} />}
                     {d && tab === "history" && <History d={d} canNote={isStaff} onNoted={refresh} />}
                     {d && tab === "client" && <ClientHistory jobId={d.id} />}
                 </div>
 
-                {((actions && actions.length > 0) || benchBlocked) && (
+                {(!!actions?.length || benchBlocked) && (
                     <footer>
                         <ActionButtons actions={actions ?? []} active={action} onPick={setAction} benchTrigger={benchTrigger} benchPending={benchPending} />
                         {benchBlocked && (error
@@ -126,9 +133,12 @@ function JobDrawerContent({ jobId, mode, isAdmin, masters, onClose, onChanged }:
     );
 }
 
-function Overview({ d, mode }: { d: Detail; mode: BoardMode }) {
+function Overview({ d, mode, onReview }: { d: Detail; mode: BoardMode; onReview?: () => void }) {
     const cancelled = d.cancellation ?? d.cancelled;
     const device = [d.device.brand, d.device.model].filter(Boolean).join(" ") || "—";
+    const assignment = d.timeline.findLastIndex((event) => event.kind === "assign");
+    const startedAt = d.repairStartedAt ?? d.timeline.find((event, index) => index > assignment && (event.kind === "claim" || event.kind === "start_work" || event.kind === "start_repair"))?.at;
+    const active = !cancelled && (d.status === "diagnosing" || d.status === "in_repair");
     return (
         <>
             {mode === "client" ? (
@@ -136,7 +146,7 @@ function Overview({ d, mode }: { d: Detail; mode: BoardMode }) {
                     <Stepper status={d.status} cancelled={!!cancelled} />
                 </div>
             ) : d.next && (
-                <div className="sub row" style={{ padding: "14px 16px", gap: 14 }}>
+                <div className="job-next row">
                     <span className="av" aria-hidden="true">{BALL_LABELS[d.next.ball].slice(0, 1)}</span>
                     <div>
                         <small className="mute">Наступний крок · {BALL_LABELS[d.next.ball]}</small>
@@ -150,26 +160,58 @@ function Overview({ d, mode }: { d: Detail; mode: BoardMode }) {
                     <span>{cancelled.kind === "declined" ? "Клієнт відхилив кошторис." : "Заявку скасовано менеджером."}{"reason" in cancelled && cancelled.reason ? ` Причина: ${cancelled.reason}` : ""}</span>
                 </div>
             )}
-            <dl className="dl">
+            <div className="job-detail-grid">
+            <section className="job-detail-section" aria-label="Апарат і стан">
+                <h3>Апарат і стан</h3>
+                <dl>
                 <dt>Пристрій</dt><dd>{device}{d.device.serial ? <span className="mute"> · S/N {d.device.serial}</span> : null}</dd>
                 {d.faultCategory && <><dt>Несправність</dt><dd>{FAULT_LABELS[d.faultCategory as FaultCategory] ?? d.faultCategory}</dd></>}
                 <dt>Опис</dt><dd>{d.description}</dd>
                 {d.accessories && d.accessories.length > 0 && <><dt>Залишено з апаратом</dt><dd>{d.accessories.map((a) => ACCESSORY_LABELS[a as Accessory] ?? a).join(", ")}</dd></>}
-                {d.clientName && mode !== "client" && <><dt>Клієнт</dt><dd>{d.clientName}{d.clientPhone && <> · <a href={`tel:${d.clientPhone}`} className="soft" style={{ textDecoration: "underline" }}><Phone size={13} style={{ display: "inline", verticalAlign: "-2px" }} aria-hidden="true" /> {d.clientPhone}</a></>}</dd></>}
-                {d.assignedMasterName && mode !== "client" && <><dt>Майстер</dt><dd>{d.assignedMasterName}</dd></>}
-                <dt>Терміновість</dt><dd>{URGENCY_LABELS[d.urgency]}{d.slaDueAt ? <span className="mute"> · до {formatDateTime(d.slaDueAt)}</span> : null}</dd>
-                {mode !== "client" && d.intakeAge && <><dt>Від приймання</dt><dd><IntakeAgeChip age={d.intakeAge} /></dd></>}
-                {mode !== "client" && d.receivedAt && <><dt>Прийнято</dt><dd><time dateTime={d.receivedAt}>{formatDateTime(d.receivedAt)}</time></dd></>}
-                {mode !== "client" && (d.benchStartedAt || (d.status !== "pool" && d.status !== "received")) && (
-                    <><dt>Початок діагностики</dt><dd>{d.benchStartedAt ? <time dateTime={d.benchStartedAt}>{formatDateTime(d.benchStartedAt)}</time> : "Не зафіксовано"}</dd></>
-                )}
-                {d.intakeNote && <><dt>При прийманні</dt><dd>{d.intakeNote}</dd></>}
+                {!!d.missingAccessories?.length && <><dt>Відсутнє в комплекті</dt><dd>{d.missingAccessories.map((a) => MISSING_ACCESSORY_LABELS[a]).join(", ")}</dd></>}
+                {d.intakeNote && <><dt>Пошкодження та дефекти</dt><dd>{d.intakeNote}</dd></>}
                 {d.diagnosis && <><dt>Діагноз</dt><dd>{d.diagnosis}</dd></>}
                 {d.partNote && <><dt>Запчастина</dt><dd>{d.partNote}</dd></>}
                 {d.workNote && <><dt>Виконано</dt><dd>{d.workNote}{d.labourMinutes ? <span className="mute"> · {d.labourMinutes} хв</span> : null}</dd></>}
                 {d.qaRejectReason && <><dt>Доопрацювання</dt><dd>{d.qaRejectReason}</dd></>}
+                </dl>
+            </section>
+            <section className="job-detail-section" aria-label="Перебіг ремонту">
+                <h3>Перебіг ремонту</h3>
+                <dl>
+                {d.clientName && mode !== "client" && <><dt>Клієнт</dt><dd>{d.clientName}{d.clientPhone && <a className="job-detail-phone num" href={`tel:${d.clientPhone}`}><Phone size={15} aria-hidden="true" />{d.clientPhone}</a>}</dd></>}
+                {d.assignedMasterName && mode !== "client" && <><dt>Майстер</dt><dd>{d.assignedMasterName}</dd></>}
+                {mode !== "client" && d.intakeAge && <><dt>Від приймання</dt><dd><IntakeAgeChip age={d.intakeAge} /></dd></>}
+                {mode !== "client" && d.receivedAt && <><dt>Прийнято в сервісі</dt><dd><time dateTime={d.receivedAt}>{formatDateTime(d.receivedAt)}</time></dd></>}
+                {mode !== "client" && (d.benchStartedAt || (d.status !== "pool" && d.status !== "received")) && (
+                    <><dt>Початок діагностики</dt><dd>{d.benchStartedAt ? <time dateTime={d.benchStartedAt}>{formatDateTime(d.benchStartedAt)}</time> : "Не зафіксовано"}</dd></>
+                )}
+                {mode !== "client" && d.assignedMaster && <><dt>Початок роботи</dt><dd>{startedAt ? <>{formatDateTime(startedAt)}{active && <span className="mute"> · {timeAgo(startedAt)}</span>}</> : "Майстра призначено, роботу ще не почато"}</dd></>}
+                <dt>Терміновість</dt><dd>{URGENCY_LABELS[d.urgency]}{d.slaDueAt ? <span className="mute"> · до {formatDateTime(d.slaDueAt)}</span> : null}</dd>
                 <dt>Створено</dt><dd>{formatDateTime(d.createdAt)}</dd>
-            </dl>
+                </dl>
+            </section>
+            </div>
+            {d.repairWriteup && (
+                <section className="sub col" style={{ padding: 18, gap: 10 }} aria-label="Звіт про ремонт">
+                    <div className="row wrapf" style={{ justifyContent: "space-between", gap: 8 }}>
+                        <h3>Звіт про ремонт</h3>
+                        {onReview && <button type="button" className="btn g s" onClick={onReview}>Відкрити звіт</button>}
+                    </div>
+                    <ul className="col" style={{ gap: 6, listStyle: "none", padding: 0, margin: 0 }}>
+                        {d.repairWriteup.lines.map((line, index) => (
+                            <li key={index} className="row wrapf" style={{ justifyContent: "space-between", gap: 8 }}>
+                                <span><span className="mute">{line.kind === "work" ? "Робота" : "Запчастина"} · </span>{line.title}</span>
+                                <span className="num">{line.qty} × {formatKop(line.unitPriceKop)}</span>
+                            </li>
+                        ))}
+                    </ul>
+                    {d.repairWriteup.discountKop > 0 && <span className="mute">Знижка: {formatKop(d.repairWriteup.discountKop)}</span>}
+                    <strong className="num">Разом: {formatKop(d.repairWriteup.totalKop)}</strong>
+                    {d.repairWriteup.consentChannel && <span className="mute">Нову суму погоджено {d.repairWriteup.consentChannel === "phone" ? "по телефону" : "особисто"}</span>}
+                </section>
+            )}
+            {d.payableKop !== undefined && <p className="num"><strong>До сплати: {formatKop(d.payableKop)}</strong></p>}
             {d.quote && (
                 <div className="sub" style={{ padding: 18 }}>
                     <div className="row"><h3>Кошторис v{d.quote.version}</h3>{(d.quote.approved || d.quote.approvedVersion === d.quote.version) && <span className="chip ok">погоджено</span>}<span className="sp mute" style={{ fontSize: 13 }}>діє до {formatDateTime(d.quote.validUntil)}</span></div>

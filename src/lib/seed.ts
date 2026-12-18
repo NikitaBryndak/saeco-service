@@ -7,7 +7,7 @@ import { invalidateRoleCache } from "@/lib/role-cache";
 import { BCRYPT_SALT_ROUNDS } from "@/config/constants";
 import { normalizePhone } from "@/lib/phone";
 
-/** Inserts the system roles that are missing. Existing roles are left alone, so edits made in the admin UI survive a re-seed. */
+/** Inserts missing system roles and enrolls existing system admins in new service areas without replacing page overrides. */
 export async function seedSystemRoles(): Promise<{ created: string[] }> {
     await connectToDatabase();
     const created: string[] = [];
@@ -15,6 +15,8 @@ export async function seedSystemRoles(): Promise<{ created: string[] }> {
         const res = await Role.updateOne({ slug }, { $setOnInsert: { slug, name: seed.name, description: seed.description, groups: seed.groups, pageOverrides: {}, isSystem: true } }, { upsert: true });
         if (res.upsertedCount === 1) created.push(slug);
     }
+    await Role.updateOne({ slug: "admin", isSystem: true }, { $addToSet: { groups: { $each: ["service-management", "finance"] } } });
+    await Role.updateOne({ slug: "director", isSystem: true }, { $addToSet: { groups: { $each: ["director", "service-management"] } } });
     invalidateRoleCache();
     return { created };
 }

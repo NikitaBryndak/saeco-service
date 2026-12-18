@@ -13,7 +13,7 @@ import AuditLog from "@/models/auditLog";
 import JobEvent from "@/models/jobEvent";
 import Notification from "@/models/notification";
 import ServiceJob from "@/models/serviceJob";
-import { jsonRequest, makeCast, params, PHONES, signInAs, type TestUser } from "../helpers";
+import { jsonRequest, makeCast, params, photoCreationRequest, PHONES, signInAs, type TestUser } from "../helpers";
 
 vi.mock("next-auth", () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/sms", () => ({ sendSMS: vi.fn(async () => ({ provider: "mock", messageId: "m" })) }));
@@ -48,7 +48,7 @@ async function act(user: TestUser | null, id: string, body: Record<string, unkno
 
 async function intake() {
     await signInAs(cast.manager);
-    const res = await json(await jobsCreate(jsonRequest("/api/jobs", "POST", {
+    const res = await json(await jobsCreate(photoCreationRequest("/api/jobs", {
         name: cast.client.name, phoneNumber: PHONES.client, description: "Кавомашина не заварює каву", device: { brand: "Saeco", model: "Xelsis" },
     }) as NextRequest));
     expect(res.status, JSON.stringify(res.body)).toBe(201);

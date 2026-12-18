@@ -8,10 +8,10 @@ export const STATUS_LABELS: Record<RepairStatus, string> = {
     received: "Прийнято, очікує майстра",
     diagnosing: "Діагностика",
     quoted: "Кошторис погоджується",
-    approved: "Кошторис погоджено",
+    approved: "Ремонт погоджено",
     in_repair: "У ремонті",
     waiting_parts: "Очікує запчастину",
-    qa: "Перевірка якості",
+    qa: "Перевірка",
     ready: "Готово до видачі",
     paid: "Оплачено",
     closed: "Видано",
@@ -36,8 +36,6 @@ export const STAFF_APPROVAL_CHANNELS: readonly ApprovalChannel[] = ["phone", "in
 export const CANCELLATION_KINDS = ["declined", "manager"] as const;
 export type CancellationKind = (typeof CANCELLATION_KINDS)[number];
 
-/** A manager may discount a quote up to this percent; more needs an administrator. */
-export const MANAGER_DISCOUNT_CAP_PERCENT = 10;
 export const QUOTE_VALIDITY_DAYS = 7;
 
 export const LIMITS = {
@@ -101,6 +99,16 @@ export const ACCESSORY_LABELS: Record<Accessory, string> = {
     milk_jug: "Глечик для молока",
     power_cable: "Кабель живлення",
 };
+
+/** Missing components reported at creation, separate from the legacy received-accessory inventory. */
+export const MISSING_ACCESSORIES = ["power_cable", "bean_hopper", "drip_tray", "cappuccinatore"] as const;
+export type MissingAccessory = (typeof MISSING_ACCESSORIES)[number];
+export const MISSING_ACCESSORY_LABELS = {
+    power_cable: "Кабель живлення",
+    bean_hopper: "Бункер",
+    drip_tray: "Піддон",
+    cappuccinatore: "Капучинатор",
+} satisfies Record<MissingAccessory, string>;
 
 /** Canonical brand spellings. Free input is matched against these (case/space/apostrophe-insensitive) and stored canonically. */
 export const KNOWN_BRANDS = ["Saeco", "Philips", "DeLonghi", "Siemens", "Bosch", "Krups", "Jura", "Melitta", "Nivona", "Gaggia", "Rancilio", "Franke", "Miele", "Smeg", "Tefal"] as const;

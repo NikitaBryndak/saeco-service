@@ -13,32 +13,42 @@ import type { Photo } from "@/components/cabinet/types";
 /** Photos of the machine: condition at intake, findings, repair. The browser shrinks every image before upload. */
 export default function PhotosTab({ jobId, isFront }: { jobId: string; isFront: boolean }) {
     const toast = useToast();
-    const { result, reload } = useApi<{ items: Photo[]; canUpload: boolean; limit: number }>(`/api/jobs/${jobId}/attachments`);
+    const { result, reload } = useApi<{ items: Photo[]; canUpload: boolean; limit: number; warrantyProtected?: boolean }>(`/api/jobs/${jobId}/attachments`);
     const [kind, setKind] = useState<AttachmentKind>("intake");
     const [visible, setVisible] = useState(false);
     const [busy, setBusy] = useState(false);
     const [over, setOver] = useState(false);
+    const [failed, setFailed] = useState<File[]>([]);
     const input = useRef<HTMLInputElement>(null);
+    const camera = useRef<HTMLInputElement>(null);
 
     if (!result) return <Skeleton h={120} />;
     if (!result.ok) return <p role="alert" style={{ color: "var(--bad)" }}>{result.data.message ?? "Не вдалося завантажити фото."}</p>;
-    const { items, canUpload, limit } = result.data;
+    const { items, canUpload, limit, warrantyProtected } = result.data;
 
     async function send(files: FileList | File[]) {
-        const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
-        if (list.length === 0) return toast.bad("Оберіть зображення (JPEG, PNG або WebP).");
+        if (busy) return;
+        const list = Array.from(files).filter((f) => f.type.startsWith("image/")).slice(0, limit - items.length);
+        if (list.length === 0) return toast.bad("Оберіть зображення (JPEG, PNG або WebP) або звільніть місце.");
         setBusy(true);
         let okCount = 0;
+        const retry: File[] = [];
         for (const file of list) {
-            const blob = await downscaleImage(file);
-            const form = new FormData();
-            form.set("file", blob, file.name.replace(/\.[^.]+$/, "") + ".jpg");
-            form.set("kind", kind);
-            form.set("clientVisible", String(isFront && visible));
-            const res = await fetch(`/api/jobs/${jobId}/attachments`, { method: "POST", body: form });
-            if (res.ok) okCount++;
-            else toast.bad((await res.json().catch(() => ({}))).message ?? "Не вдалося завантажити фото.");
+            try {
+                const blob = await downscaleImage(file);
+                const form = new FormData();
+                form.set("file", blob, file.name.replace(/\.[^.]+$/, "") + ".jpg");
+                form.set("kind", kind);
+                form.set("clientVisible", String(isFront && visible));
+                const res = await fetch(`/api/jobs/${jobId}/attachments`, { method: "POST", body: form });
+                if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message ?? "Не вдалося завантажити фото.");
+                okCount++;
+            } catch (error) {
+                retry.push(file);
+                toast.bad(error instanceof Error ? error.message : "Не вдалося завантажити фото.");
+            }
         }
+        setFailed(retry);
         setBusy(false);
         if (okCount) toast.ok(okCount === 1 ? "Фото додано" : `Додано фото: ${okCount}`);
         reload();
@@ -63,12 +73,19 @@ export default function PhotosTab({ jobId, isFront }: { jobId: string; isFront: 
                             {ATTACHMENT_KINDS.map((k) => <option key={k} value={k}>{ATTACHMENT_KIND_LABELS[k]}</option>)}
                         </select>
                         {isFront && <label className="chk"><input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} /> Показати клієнту</label>}
-                        <button type="button" className="btn s" disabled={busy || items.length >= limit} onClick={() => input.current?.click()}><Camera size={16} aria-hidden="true" /> {busy ? "Завантажуємо…" : "Додати фото"}</button>
-                        <input ref={input} type="file" accept="image/*" multiple capture="environment" className="sr" aria-label="Файли фото" onChange={(e) => { if (e.target.files) send(e.target.files); e.target.value = ""; }} />
+                        <button type="button" className="btn s" disabled={busy || items.length >= limit} onClick={() => camera.current?.click()}><Camera size={16} aria-hidden="true" /> {busy ? "Завантажуємо…" : "Зняти фото"}</button>
+                        <button type="button" className="btn g s" disabled={busy || items.length >= limit} onClick={() => input.current?.click()}>Обрати файл</button>
+                        <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { if (e.target.files?.length) send(e.target.files); e.target.value = ""; }} />
+                        <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files?.length) send(e.target.files); e.target.value = ""; }} />
                     </div>
                     <p style={{ marginTop: 10, fontSize: 13 }}>Перетягніть фото сюди або натисніть кнопку. {items.length}/{limit}. Фото автоматично стискаються.</p>
                 </div>
             )}
+            {failed.length > 0 && <div className="row wrapf">
+                <p role="alert">Не всі фото завантажено. Заявку збережено.</p>
+                <button type="button" className="btn g s" disabled={busy || items.length >= limit} onClick={() => send(failed)}>Повторити завантаження</button>
+            </div>}
+            {warrantyProtected && items.length > 0 && <p className="mute">Фото захищено від видалення до завершення гарантійного періоду.</p>}
             {items.length === 0 ? (
                 <Empty icon={<Camera size={24} aria-hidden="true" />} title="Фото ще немає">{canUpload ? "Зафіксуйте стан апарата при прийманні — це захищає і вас, і клієнта." : "Майстер або менеджер додасть фото, коли вони з'являться."}</Empty>
             ) : (
@@ -83,7 +100,7 @@ export default function PhotosTab({ jobId, isFront }: { jobId: string; isFront: 
                             {(isFront || p.mine) && (
                                 <div className="acts">
                                     {isFront && <button type="button" className="btn g sq xs" style={{ width: 28 }} aria-label={p.clientVisible ? "Приховати від клієнта" : "Показати клієнту"} onClick={() => toggle(p)}>{p.clientVisible ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}</button>}
-                                    <button type="button" className="btn d sq xs" style={{ width: 28 }} aria-label="Видалити фото" onClick={() => remove(p)}><Trash2 size={14} aria-hidden="true" /></button>
+                                    {!warrantyProtected && <button type="button" className="btn d sq xs" style={{ width: 28 }} aria-label="Видалити фото" onClick={() => remove(p)}><Trash2 size={14} aria-hidden="true" /></button>}
                                 </div>
                             )}
                         </figure>

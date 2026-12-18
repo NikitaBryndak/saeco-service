@@ -1,23 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { computeQuote, quoteLinesSchema, discountSchema } from "@/lib/repair/quote";
+import { computeQuote, quoteLinesSchema } from "@/lib/repair/quote";
 import { addWorkingDays } from "@/lib/working-days";
 import { actionSchema, publicRequestSchema, walkInSchema } from "@/lib/repair/schemas";
 import { ACTION_NAMES } from "@/lib/repair/rules";
 import { PUBLIC_EVENT_LABELS } from "@/config/repair";
 
 describe("computeQuote", () => {
-    it("sums quantity × unit price and applies the discount to the subtotal", () => {
-        expect(computeQuote([{ kind: "labour", label: "a", quantity: 3, unitKop: 10000 }], 0)).toEqual({ subtotalKop: 30000, discountKop: 0, totalKop: 30000 });
-        expect(computeQuote([{ kind: "part", label: "a", quantity: 1, unitKop: 33333 }], 10)).toEqual({ subtotalKop: 33333, discountKop: 3333, totalKop: 30000 });
-    });
-    it("is an exact integer at every step (no float drift)", () => {
-        const q = computeQuote([{ kind: "part", label: "x", quantity: 7, unitKop: 1999 }, { kind: "other", label: "y", quantity: 3, unitKop: 1 }], 12.5);
-        for (const v of Object.values(q)) expect(Number.isInteger(v)).toBe(true);
-        expect(q.subtotalKop).toBe(13996);
-        expect(q.discountKop + q.totalKop).toBe(q.subtotalKop);
-    });
-    it("a 100% discount yields zero, never negative", () => {
-        expect(computeQuote([{ kind: "labour", label: "a", quantity: 1, unitKop: 12345 }], 100).totalKop).toBe(0);
+    it("sums quantity × unit price exactly in kopiyky", () => {
+        expect(computeQuote([{ kind: "part", label: "x", quantity: 7, unitKop: 1999 }, { kind: "other", label: "y", quantity: 3, unitKop: 1 }]))
+            .toEqual({ subtotalKop: 13996, discountKop: 0, totalKop: 13996 });
     });
 });
 
@@ -36,10 +27,6 @@ describe("quote validation", () => {
         expect(quoteLinesSchema.safeParse([]).success).toBe(false);
         expect(quoteLinesSchema.safeParse(Array.from({ length: 30 }, () => line)).success).toBe(true);
         expect(quoteLinesSchema.safeParse(Array.from({ length: 31 }, () => line)).success).toBe(false);
-    });
-    it("discount is 0–100 with at most two decimals", () => {
-        for (const ok of [0, 5, 12.5, 99.99, 100]) expect(discountSchema.safeParse(ok).success, String(ok)).toBe(true);
-        for (const bad of [-1, 100.01, 5.123, Number.NaN, "5"]) expect(discountSchema.safeParse(bad).success, String(bad)).toBe(false);
     });
 });
 

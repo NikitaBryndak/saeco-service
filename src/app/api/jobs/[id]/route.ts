@@ -6,7 +6,7 @@ import { handleError } from "@/lib/repair/http";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const access = await requireAccess(req, { scopes: ["front-jobs", "workshop-queue", "my-orders"], area: "jobs" });
+        const access = await requireAccess(req, { scopes: ["front-jobs", "workshop-queue", "my-orders", "director-review"], area: "jobs" });
         if (!access.ok) return access.response;
         const { id } = await params;
         return jsonResponse(await getJobForActor(id, access.actor));

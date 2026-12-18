@@ -9,9 +9,10 @@ import { GET as track } from "@/app/api/public/track/[token]/route";
 import { sendSMS } from "@/lib/sms";
 import ServiceJob from "@/models/serviceJob";
 import JobEvent from "@/models/jobEvent";
+import JobAttachment from "@/models/jobAttachment";
 import User from "@/models/user";
 import AuditLog from "@/models/auditLog";
-import { jsonRequest, makeCast, params, signInAs } from "../helpers";
+import { jsonRequest, makeCast, params, photoCreationRequest, signInAs } from "../helpers";
 
 vi.mock("next-auth", () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/sms", () => ({ sendSMS: vi.fn(async () => ({ provider: "kyivstar", messageId: "accepted-test-message" })) }));
@@ -46,8 +47,9 @@ beforeEach(async () => {
     vi.mocked(sendSMS).mockClear();
 });
 
-async function submit(body: Record<string, unknown>) {
-    const res = await create(jsonRequest("/api/jobs", "POST", body) as NextRequest);
+async function submit(body: Record<string, unknown>, photo?: File) {
+    const request = body.source === "phone" ? jsonRequest("/api/jobs", "POST", body) : photoCreationRequest("/api/jobs", body, photo);
+    const res = await create(request as NextRequest);
     return { status: res.status, body: await res.json() };
 }
 
@@ -123,7 +125,7 @@ it("replays the original result for the same normalized walk-in", async () => {
     expect(replay).toEqual(first);
     expect(Object.keys(first.body).sort()).toEqual(["activation", "id", "number", "publicToken"]);
     expect(await ServiceJob.countDocuments()).toBe(1);
-    expect(await JobEvent.countDocuments()).toBe(2);
+    expect(await JobEvent.countDocuments()).toBe(3);
     expect(sendSMS).toHaveBeenCalledTimes(1);
 });
 
@@ -136,8 +138,25 @@ it("rejects changed intake fields for a key, independently of ignored request fi
     expect(changed.status).toBe(409);
     expect(changed.body.code).toBe("idempotency_conflict");
     expect(await ServiceJob.countDocuments()).toBe(1);
-    expect(await JobEvent.countDocuments()).toBe(2);
+    expect(await JobEvent.countDocuments()).toBe(3);
     expect(sendSMS).toHaveBeenCalledTimes(1);
+});
+
+it("does not duplicate the intake attachment on replay and rejects changed condition or photo bytes", async () => {
+    const input = { ...intake, idempotencyKey: randomUUID(), intakeNote: "Подряпини збоку", missingAccessories: ["drip_tray", "bean_hopper"], sendActivationLink: false };
+    const first = await submit(input);
+    expect(first.status).toBe(201);
+    expect(await submit({ ...input, intakeNote: " Подряпини збоку ", missingAccessories: ["bean_hopper", "drip_tray"] })).toEqual(first);
+    for (const changed of [
+        await submit({ ...input, intakeNote: "Тріщина збоку" }),
+        await submit({ ...input, missingAccessories: ["drip_tray"] }),
+        await submit(input, new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x11])], "intake.png", { type: "image/png" })),
+    ]) {
+        expect(changed).toMatchObject({ status: 409, body: { code: "idempotency_conflict" } });
+    }
+    expect(await JobAttachment.find({ jobId: first.body.id }).lean()).toMatchObject([{ kind: "intake", clientVisible: false }]);
+    expect(await mongoose.connection.db!.collection("jobfiles.files").countDocuments()).toBe(1);
+    expect(await ServiceJob.countDocuments()).toBe(1);
 });
 
 it("a competing changed request loses to the unique constraint without creating a pending account", async () => {
@@ -158,8 +177,10 @@ it("a competing changed request loses to the unique constraint without creating 
         const indexes = await ServiceJob.collection.indexes();
         expect(indexes).toContainEqual(expect.objectContaining({ key: { createdBy: 1, "walkInRequest.key": 1 }, unique: true }));
         expect(await ServiceJob.countDocuments()).toBe(1);
-        expect(await JobEvent.countDocuments()).toBe(2);
+        expect(await JobEvent.countDocuments()).toBe(3);
         expect(await User.countDocuments({ phoneNumber: { $in: ["+380500000314", "+380500000315"] } })).toBe(1);
+        expect(await JobAttachment.countDocuments()).toBe(1);
+        expect(await mongoose.connection.db!.collection("jobfiles.files").countDocuments()).toBe(1);
         expect(sendSMS).toHaveBeenCalledTimes(1);
     } finally {
         spy.mockRestore();
@@ -201,7 +222,7 @@ it("overlapping retries return the already-committed identity while activation i
         expect(first.body.activation).toEqual({ requested: true, sent: true });
         expect(await submit(body)).toEqual(first);
         expect(await ServiceJob.countDocuments()).toBe(1);
-        expect(await JobEvent.countDocuments()).toBe(2);
+        expect(await JobEvent.countDocuments()).toBe(3);
         expect(sendSMS).toHaveBeenCalledTimes(1);
     } finally {
         release();
@@ -238,7 +259,7 @@ it("returns the committed job without resending if recording the SMS outcome fai
         expect(first.body.activation).toEqual({ requested: true, sent: false, error: "Надсилання SMS ще не підтверджено." });
         expect(await submit(input)).toEqual(first);
         expect(sendSMS).toHaveBeenCalledTimes(1);
-        expect(await JobEvent.countDocuments()).toBe(2);
+        expect(await JobEvent.countDocuments()).toBe(3);
     } finally {
         failure.mockRestore();
     }

@@ -14,10 +14,35 @@ const counterSchema = new Schema<ICounter>({
 const Counter = (mongoose.models.Counter as mongoose.Model<ICounter>) || mongoose.model<ICounter>("Counter", counterSchema);
 export default Counter;
 
+/** Apply the cutover floor before allocating a repair number. Concurrent starts cannot rewind it. */
+export async function initializeRepairNumber(): Promise<void> {
+    const configured = process.env.REPAIR_START_NUMBER;
+    if (!configured) return;
+    const start = Number(configured);
+    if (!/^[0-9]+$/.test(configured) || !Number.isSafeInteger(start) || start < 1) {
+        throw new Error("REPAIR_START_NUMBER must be a positive safe integer.");
+    }
+    await Counter.init();
+    try {
+        await Counter.updateOne({ name: "repair-job" }, { $max: { value: start - 1 } }, { upsert: true, setDefaultsOnInsert: false });
+    } catch (error) {
+        if (!(error && typeof error === "object" && "code" in error && error.code === 11000)) throw error;
+        await Counter.updateOne({ name: "repair-job" }, { $max: { value: start - 1 } });
+    }
+}
+
 /** Next value of a named counter (starts at 1). Safe under concurrency; gaps are possible if the caller later aborts. */
 export async function nextCounterValue(name: string): Promise<number> {
-    const doc = await Counter.findOneAndUpdate({ name }, { $inc: { value: 1 } }, { new: true, upsert: true, setDefaultsOnInsert: true }).lean();
-    return doc!.value;
+    await Counter.init();
+    const update = { $inc: { value: 1 } };
+    try {
+        const doc = await Counter.findOneAndUpdate({ name }, update, { new: true, upsert: true }).lean();
+        return doc!.value;
+    } catch (error) {
+        if (!(error && typeof error === "object" && "code" in error && error.code === 11000)) throw error;
+        const doc = await Counter.findOneAndUpdate({ name }, update, { new: true }).lean();
+        return doc!.value;
+    }
 }
 
 /** Migration primitive only (no runtime caller). Floor is the last occupied value, not the next one. */

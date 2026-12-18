@@ -1,7 +1,6 @@
 import mongoose, { Schema } from "mongoose";
-import { OTP_EXPIRY_MS } from "@/config/constants";
+import { OTP_EXPIRY_MS, OTP_PURPOSES } from "@/config/constants";
 
-export const OTP_PURPOSES = ["register", "forgot-password"] as const;
 export type OtpPurpose = (typeof OTP_PURPOSES)[number];
 
 export interface IPhoneVerification {

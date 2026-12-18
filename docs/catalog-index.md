@@ -5,7 +5,7 @@ The workshop catalog is staff-only: searches require front-desk or workshop acce
 ## Database operator, not application startup
 
 1. Use separate migration credentials on the intended database and confirm its name (`db.getName()`). Provision `catalogitems` and its indexes before enabling catalog writes. The first `createIndex` below creates the collection if needed. Prepare the existing `auditlogs` collection and indexes separately under the deployment's normal procedure. Confirm the target supports replica-set transactions.
-2. Provision the required code index and the picker sort index:
+2. Provision the required code index and the picker sort index. Run `node --import tsx scripts/provision-catalog.mts <expected-database>` with the target `MONGODB_URI` in the environment, or apply the equivalent database commands:
 
    ```javascript
    db.getCollection("catalogitems").createIndex(

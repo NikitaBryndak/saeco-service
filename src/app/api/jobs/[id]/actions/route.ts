@@ -8,7 +8,7 @@ import { handleError } from "@/lib/repair/http";
 /** Every state change goes through here. The state machine (lib/repair/rules.ts) decides who may do what. */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const access = await requireAccess(req, { scopes: ["front-jobs", "workshop-queue", "my-orders"], area: "jobs" });
+        const access = await requireAccess(req, { scopes: ["front-jobs", "workshop-queue", "my-orders", "director-review"], area: "jobs" });
         if (!access.ok) return access.response;
         const body = await parseBody(req, actionSchema);
         if (!body.ok) return body.response;

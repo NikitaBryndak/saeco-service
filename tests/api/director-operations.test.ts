@@ -4,6 +4,7 @@ import { Types } from "mongoose";
 import * as operationsRoute from "@/app/api/director/operations/route";
 import DashboardHome from "@/app/dashboard/page";
 import DirectorPage from "@/app/dashboard/director/page";
+import DirectorReviewPage from "@/app/dashboard/director-review/page";
 import * as jobs from "@/app/api/jobs/route";
 import { GET as jobDetail } from "@/app/api/jobs/[id]/route";
 import { POST as action } from "@/app/api/jobs/[id]/actions/route";
@@ -47,8 +48,9 @@ async function twoMachines() {
 const jobRequest = (suffix = "", method = "GET", body?: unknown) => new NextRequest(jsonRequest(`/api/jobs${suffix}`, method, body));
 
 describe("director-only permissions", () => {
-    it("requires an explicit grant, even for seeded admins or a role named director", async () => {
-        const noGrant = await makeDirector([], {}, "director");
+    it("requires a real role grant, not an admin or director title or a stale session grant", async () => {
+        await Role.updateOne({ slug: "director" }, { $set: { "pageOverrides.director-ops": false } });
+        const noGrant = await makeUser(cast.admin.phoneNumber.slice(0, -3) + "100", "director");
         await signInAs(null);
         expect((await get()).status).toBe(401);
         for (const user of [cast.client, cast.master, cast.manager, cast.admin, noGrant]) {
@@ -145,6 +147,7 @@ describe("director-only permissions", () => {
         await expect(DirectorPage()).rejects.toMatchObject({ digest: expect.stringContaining(";/;") });
         await signInAs(director);
         await expect(DashboardHome()).rejects.toMatchObject({ digest: expect.stringContaining(";/dashboard/director;") });
+        await expect(DirectorReviewPage()).rejects.toMatchObject({ digest: expect.stringContaining(";/;") });
         const aggregate = vi.spyOn(ServiceJob, "aggregate");
         try {
             await expect(DirectorPage()).resolves.toBeDefined();
@@ -152,6 +155,15 @@ describe("director-only permissions", () => {
         } finally {
             aggregate.mockRestore();
         }
+    });
+
+    it("allows a delegated reviewer to open review without queue access", async () => {
+        const reviewer = await makeDirector([], { "director-review": true }, "review-only");
+        await signInAs(reviewer);
+        await expect(DashboardHome()).rejects.toMatchObject({ digest: expect.stringContaining(";/dashboard/director-review;") });
+        await expect(DirectorReviewPage()).resolves.toBeDefined();
+        await expect(DirectorPage()).rejects.toMatchObject({ digest: expect.stringContaining(";/;") });
+        expect((await get()).status).toBe(403);
     });
 
     it("composes with separately granted scopes and rejects disabled and token actors", async () => {

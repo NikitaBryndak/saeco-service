@@ -41,12 +41,12 @@ export type GuardResult = { ok: true; actor: Actor; role: IRole } | { ok: false;
  * Single guard for API areas: session → active account → role grants at least one of `scopes` → same-origin on writes
  * → per-user rate limit (reads and writes are counted separately). Responses are never cacheable.
  */
-export async function requireAccess(request: Request, opts: { scopes: readonly string[]; area: "jobs" | "admin"; adminOnly?: boolean }): Promise<GuardResult> {
+export async function requireAccess(request: Request, opts: { scopes: readonly string[]; area: "jobs" | "admin"; adminOnly?: boolean; adminBypass?: boolean }): Promise<GuardResult> {
     const session = await getServerSession(authOptions);
     if (!session?.user?.phoneNumber || session.user.disabled) return { ok: false, response: deny(401, "Unauthorized") };
 
     const role = await getRoleBySlug(session.user.role);
-    if (!role || !hasAnyScope(role, opts.scopes) || (opts.adminOnly && role.slug !== "admin")) {
+    if (!role || (opts.adminOnly && role.slug !== "admin") || (!(opts.adminBypass && role.slug === "admin") && !hasAnyScope(role, opts.scopes))) {
         return { ok: false, response: deny(403, "Forbidden") };
     }
 

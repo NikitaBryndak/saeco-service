@@ -2,9 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import mongoose from "mongoose";
 import ServiceJob, { verifyWalkInRequestIndex, type IServiceJob, type WalkInActivationState } from "@/models/serviceJob";
 import JobEvent from "@/models/jobEvent";
+import JobAttachment from "@/models/jobAttachment";
+import BooksCase from "@/models/booksCase";
 import User from "@/models/user";
 import { connectToDatabase, withTransaction } from "@/lib/mongodb";
-import { nextCounterValue } from "@/models/counter";
+import { reserveRepairParts, settleRepairParts } from "@/lib/resources/repairStock";
+import { initializeRepairNumber, nextCounterValue } from "@/models/counter";
 import { normalizePhone } from "@/lib/phone";
 import { logAudit } from "@/lib/audit";
 import { addWorkingDays } from "@/lib/working-days";
@@ -14,7 +17,8 @@ import { issueActivationToken, buildActivationLink } from "@/lib/activation";
 import { sendSMS } from "@/lib/sms";
 import { activationLinkSms } from "@/config/message-templates";
 import { BASE_URL } from "@/config/constants";
-import { MASTER_ACTIVE_STATUSES, MASTER_WIP_LIMIT, REPAIR_STATUSES, type RepairStatus } from "@/config/repair";
+import { ATTACHMENT_KIND_LABELS, ATTACHMENT_LIMITS, MASTER_ACTIVE_STATUSES, MASTER_WIP_LIMIT, REPAIR_STATUSES, type RepairStatus } from "@/config/repair";
+import { photoBucket, safeDisplayName, sniffImage, storePhoto, type PreparedPhoto } from "@/lib/repair/photo-storage";
 import { availableActions, evaluateAction, type JobState, type RepairActor } from "@/lib/repair/rules";
 import type { ActionInput, PublicRequestInput, WalkInInput } from "@/lib/repair/schemas";
 import { notifyForEvent } from "@/lib/repair/notify";
@@ -47,7 +51,10 @@ export function toJobState(job: IServiceJob): JobState {
         cancelled: !!job.cancellation,
         hasDiagnosis: hasFindings(job.diagnosis),
         benchStartedAt: job.benchStartedAt ?? null,
-        quote: job.quote ? { version: job.quote.version, validUntil: job.quote.validUntil } : null,
+        quote: job.quote ?? null,
+        repairWriteup: job.repairWriteup,
+        repairStartedAt: job.repairStartedAt,
+        version: job.version,
     };
 }
 
@@ -59,14 +66,18 @@ export function visibilityFilter(actor: RepairActor): Record<string, unknown> | 
         // The master's own jobs, plus the open queue (received, unclaimed, not cancelled) they may claim.
         clauses.push({ assignedMaster: actor.phone }, { status: "received", assignedMaster: null, cancellation: null });
     }
+    if (actor.scopes.includes("director-review")) clauses.push({ repairWriteup: { $exists: true } });
     if (actor.scopes.includes("my-orders")) clauses.push({ clientPhone: actor.phone });
     return clauses.length ? { $or: clauses } : null;
 }
 
+type EventActor = { phone: string; name: string; role: string };
+type JobEventInput = { kind: string; actor: EventActor; from: string; to: string; text: string; publicLabel: string | null; data?: Record<string, unknown>; at: Date };
+
 async function recordEvent(
     session: mongoose.ClientSession | undefined,
     job: { _id: mongoose.Types.ObjectId; number: string },
-    e: { kind: string; actor: { phone: string; name: string; role: string }; from: string; to: string; text: string; publicLabel: string | null; data?: Record<string, unknown>; at: Date },
+    e: JobEventInput,
 ) {
     await JobEvent.create(
         [{ jobId: job._id, number: job.number, at: e.at, kind: e.kind, byPhone: e.actor.phone, byName: e.actor.name, byRole: e.actor.role, fromStatus: e.from, toStatus: e.to, text: e.text, publicLabel: e.publicLabel, data: e.data ?? {} }],
@@ -80,8 +91,56 @@ async function eventsOf(jobId: mongoose.Types.ObjectId): Promise<EventDoc[]> {
 
 // ─── Creation ────────────────────────────────────────────────────────
 
-export async function createPublicRequest(input: PublicRequestInput, now = new Date()): Promise<{ number: string; publicToken: string; duplicate: boolean }> {
+export async function preparePhoto(file: File): Promise<PreparedPhoto> {
+    if (file.size === 0) throw new RepairError(400, "empty_file", "Файл порожній.");
+    if (file.size > ATTACHMENT_LIMITS.maxBytes) throw new RepairError(400, "too_large", `Файл завеликий (максимум ${Math.round(ATTACHMENT_LIMITS.maxBytes / 1_000_000)} МБ).`);
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const type = sniffImage(bytes);
+    if (!type) throw new RepairError(400, "bad_type", "Підтримуються лише зображення JPEG, PNG та WebP.");
+    return { bytes, type, name: file.name };
+}
+
+type NewJob = Partial<IServiceJob> & Pick<IServiceJob, "number" | "publicToken" | "source" | "clientName" | "clientPhone" | "description" | "device" | "status" | "createdBy">;
+type CreationEvent = Omit<JobEventInput, "actor">;
+
+async function createNewJob(
+    data: NewJob,
+    actor: EventActor,
+    events: [CreationEvent, ...CreationEvent[]],
+    photo?: PreparedPhoto,
+    provisionClient?: (session: mongoose.ClientSession) => Promise<void>,
+) {
+    const _id = new mongoose.Types.ObjectId();
+    // GridFS streams do not participate in transactions. Stage the bytes, then publish their
+    // metadata alongside the job and events, or remove the staged bytes if creation fails.
+    const stored = photo ? await storePhoto(_id, photo) : undefined;
+    try {
+        return await withTransaction(async (session) => {
+            const [job] = await ServiceJob.create([{ _id, ...data }], { session });
+            // A keyed intake only provisions a client after winning the job's key constraint.
+            await provisionClient?.(session);
+            for (const event of events) await recordEvent(session, job, { ...event, actor });
+            if (stored) {
+                const [attachment] = await JobAttachment.create([{
+                    ...stored, jobId: _id, number: job.number, kind: "intake", clientVisible: false,
+                    uploadedBy: actor.phone || "public", uploadedByName: actor.name,
+                }], { session });
+                await recordEvent(session, job, {
+                    kind: "attachment", actor, from: job.status, to: job.status, text: `Додано фото: ${ATTACHMENT_KIND_LABELS.intake}`,
+                    publicLabel: null, data: { attachmentId: String(attachment._id) }, at: new Date(events.at(-1)!.at.getTime() + 1),
+                });
+            }
+            return job;
+        });
+    } catch (error) {
+        if (stored) await photoBucket().delete(stored.fileId).catch(() => undefined);
+        throw error;
+    }
+}
+
+export async function createPublicRequest(input: PublicRequestInput, opts: { photo?: File; now?: Date } = {}): Promise<{ number: string; publicToken: string; duplicate: boolean }> {
     await connectToDatabase();
+    const now = opts.now ?? new Date();
     const phone = normalizePhone(input.phoneNumber);
     if (!phone) throw new RepairError(400, "invalid_phone", "Невірний формат номера телефону");
 
@@ -89,19 +148,19 @@ export async function createPublicRequest(input: PublicRequestInput, now = new D
     const recent = await ServiceJob.findOne({ clientPhone: phone, description: input.description, status: "pool", createdAt: { $gte: new Date(now.getTime() - DUPLICATE_WINDOW_MS) } }).lean();
     if (recent) return { number: recent.number, publicToken: recent.publicToken, duplicate: true };
 
+    const photo = opts.photo ? await preparePhoto(opts.photo) : undefined;
+    await initializeRepairNumber();
     const number = formatNumber(await nextCounterValue("repair-job"));
     const publicToken = randomBytes(16).toString("hex");
     const device = { brand: normalizeBrand(input.device?.brand ?? ""), model: input.device?.model ?? "", serial: normalizeSerial(input.device?.serial ?? "") };
     const urgency = input.urgency ?? "normal";
 
-    const job = await withTransaction(async (session) => {
-        const [created] = await ServiceJob.create(
-            [{ number, publicToken, source: "web", clientName: input.name, clientPhone: phone, description: input.description, device, urgency, faultCategory: input.faultCategory ?? "", status: "pool", createdBy: "public" }],
-            { session },
-        );
-        await recordEvent(session, created, { kind: "created", actor: { phone: "", name: input.name, role: "public" }, from: "", to: "pool", text: "Заявку подано через сайт", publicLabel: "Заявку отримано", at: now });
-        return created;
-    });
+    const job = await createNewJob(
+        { number, publicToken, source: "web", clientName: input.name, clientPhone: phone, description: input.description, device, urgency, faultCategory: input.faultCategory ?? "", status: "pool", createdBy: "public", intakeNote: input.intakeNote || undefined, missingAccessories: input.missingAccessories },
+        { phone: "", name: input.name, role: "public" },
+        [{ kind: "created", from: "", to: "pool", text: "Заявку подано через сайт", publicLabel: "Заявку отримано", at: now }],
+        photo,
+    );
 
     await logAudit({ action: "repair.created", entityType: "repair-job", entityId: job._id.toString(), userId: phone, userPhone: phone, userName: input.name, details: { number, source: "web" } });
     await notifyForEvent(job, "created", "");
@@ -126,7 +185,9 @@ function walkInActivation(state: WalkInActivationState): WalkInResult["activatio
     }
 }
 
-export async function createWalkIn(actor: RepairActor, input: WalkInInput, opts: { baseUrl?: string; now?: Date } = {}): Promise<WalkInResult> {
+type WalkInOptions = { baseUrl?: string; now?: Date; photo?: File };
+
+export async function createWalkIn(actor: RepairActor, input: WalkInInput, opts: WalkInOptions = {}): Promise<WalkInResult> {
     if (!actor.scopes.includes("front-jobs")) throw new RepairError(403, "forbidden", "Недостатньо прав для цієї дії.");
     try {
         return await persistWalkIn(actor, input, opts);
@@ -137,7 +198,8 @@ export async function createWalkIn(actor: RepairActor, input: WalkInInput, opts:
     }
 }
 
-async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: { baseUrl?: string; now?: Date }): Promise<WalkInResult> {
+async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: WalkInOptions): Promise<WalkInResult> {
+    const photo = opts.photo ? await preparePhoto(opts.photo) : undefined;
     await connectToDatabase();
     const now = opts.now ?? new Date();
     const phone = normalizePhone(input.phoneNumber);
@@ -146,15 +208,25 @@ async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: { bas
     const urgency = input.urgency ?? "normal";
     const device = { brand: normalizeBrand(input.device.brand), model: input.device.model, serial: normalizeSerial(input.device.serial) };
     const source = input.source ?? "walk_in";
+    const received = source !== "phone";
     const accessories = input.accessories ?? [];
     const faultCategory = input.faultCategory ?? "";
+    const intakeNote = input.intakeNote || undefined;
+    const missingAccessories = input.missingAccessories ?? [];
     const key = input.idempotencyKey;
     let activationState: WalkInActivationState = input.sendActivationLink ? "pending" : "not_requested";
-    // Fixed allowlist of normalized intake values, never the raw request, generated tokens or other credentials.
-    const fingerprint = key && createHash("sha256").update(JSON.stringify([
-        "walk-in-v1", input.name, phone, input.description, device.brand, device.model, device.serial,
-        urgency, faultCategory, [...new Set(accessories)].sort(), source, !!input.sendActivationLink,
-    ])).digest("hex");
+    let fingerprint: string | undefined;
+    if (key) {
+        // Keep the original fingerprint when no new intake fields are present, so existing keys still replay.
+        const extended = !!photo || !!intakeNote || missingAccessories.length > 0;
+        const hash = createHash("sha256").update(JSON.stringify([
+            extended ? "walk-in-v2" : "walk-in-v1", input.name, phone, input.description, device.brand, device.model, device.serial,
+            urgency, faultCategory, [...new Set(accessories)].sort(), source, !!input.sendActivationLink,
+            ...(extended ? [intakeNote ?? "", [...new Set(missingAccessories)].sort(), photo ? safeDisplayName(photo.name) : null] : []),
+        ]));
+        if (photo) hash.update(photo.bytes);
+        fingerprint = hash.digest("hex");
+    }
     const replay = async (): Promise<WalkInResult | null> => {
         const job = await ServiceJob.findOne({ createdBy: actor.phone, "walkInRequest.key": key })
             .read("primary").select("number publicToken +walkInRequest").lean();
@@ -169,6 +241,7 @@ async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: { bas
         const result = await replay();
         if (result) return result;
     }
+    if (received && !photo) throw new RepairError(400, "photo_required", "Додайте фото апарата під час приймання.");
 
     // A client without an account gets a pending one (no password) so the job shows up in their cabinet once they activate.
     async function provisionClient(session?: mongoose.ClientSession) {
@@ -184,27 +257,25 @@ async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: { bas
     }
     if (!key) await provisionClient();
 
+    await initializeRepairNumber();
     const number = formatNumber(await nextCounterValue("repair-job"));
     const publicToken = randomBytes(16).toString("hex");
+    const events: [CreationEvent, ...CreationEvent[]] = [{ kind: "created", from: "", to: "pool", text: "Заявку створено менеджером", publicLabel: "Заявку отримано", at: now }];
+    if (received) events.push({ kind: "register", from: "pool", to: "received", text: "Пристрій прийнято в сервіс", publicLabel: "Пристрій прийнято в сервіс", at: new Date(now.getTime() + 1) });
 
-    const insert = () => withTransaction(async (session) => {
-        const [created] = await ServiceJob.create(
-            [
-                {
-                    number, publicToken, source, clientName: input.name, clientPhone: phone, description: input.description, device, urgency, status: "received",
-                    faultCategory, accessories, receivedAt: now, receivedBy: actor.phone, createdBy: actor.phone, ...(urgency === "urgent" ? { slaDueAt: addWorkingDays(now, 1) } : {}),
-                    ...(key ? { walkInRequest: { key, fingerprint, activation: activationState } } : {}),
-                },
-            ],
-            { session },
-        );
-        // Do not create any client account for a competing request that loses the key constraint.
-        if (key) await provisionClient(session);
-        const who = { phone: actor.phone, name: actor.name, role: actor.role };
-        await recordEvent(session, created, { kind: "created", actor: who, from: "", to: "pool", text: "Заявку створено менеджером", publicLabel: "Заявку отримано", at: now });
-        await recordEvent(session, created, { kind: "register", actor: who, from: "pool", to: "received", text: "Пристрій прийнято в сервіс", publicLabel: "Пристрій прийнято в сервіс", at: new Date(now.getTime() + 1) });
-        return created;
-    });
+    const insert = () => createNewJob(
+        {
+            number, publicToken, source, clientName: input.name, clientPhone: phone, description: input.description, device, urgency, status: received ? "received" : "pool",
+            faultCategory, accessories: received ? accessories : [], createdBy: actor.phone,
+            intakeNote, missingAccessories,
+            ...(received ? { receivedAt: now, receivedBy: actor.phone, ...(urgency === "urgent" ? { slaDueAt: addWorkingDays(now, 1) } : {}) } : {}),
+            ...(key && fingerprint ? { walkInRequest: { key, fingerprint, activation: activationState } } : {}),
+        },
+        actor,
+        events,
+        photo,
+        key ? provisionClient : undefined,
+    );
 
     let job: Awaited<ReturnType<typeof insert>>;
     for (let attempt = 0; ; attempt++) {
@@ -289,25 +360,57 @@ async function applyAction(job: JobDoc, input: ActionInput, actor: RepairActor, 
     if (input.action === "claim") filter.assignedMaster = null;
     const benchStart = input.action === "start_bench";
     if (benchStart) Object.assign(filter, { assignedMaster: actor.phone, cancellation: null, benchStartedAt: null });
-    const update: Record<string, unknown> = { $set: { ...plan.set, status: plan.to }, $inc: { version: 1 } };
-    if (plan.unset.length) update.$unset = Object.fromEntries(plan.unset.map((k) => [k, ""]));
 
     const updated = await withTransaction(async (session) => {
+        const set: Record<string, unknown> = { ...plan.set, status: plan.to };
+        const unset = Object.fromEntries(plan.unset.map((key) => [key, ""]));
+        const event = { ...plan.event };
+        const held = job.reservedParts ?? [];
+        const consume = input.action === "submit_qa";
+        const release = held.length > 0 && (plan.to !== "in_repair" || input.action === "cancel");
+        if (consume) {
+            unset.reservedParts = "";
+        } else if (plan.to === "in_repair" && (job.status !== "in_repair" || input.action === "undo_cancel")) {
+            const parts = await reserveRepairParts(job, session);
+            if (!parts) {
+                if (input.action === "parts_arrived") throw new RepairError(409, "stock_range", "Не всі деталі для ремонту є в наявності.");
+                set.status = "waiting_parts";
+                delete set.repairStartedAt;
+                event.kind = "request_part";
+                event.text = "Очікуємо наявності всіх деталей для ремонту";
+                event.publicLabel = "Очікує запчастини";
+            } else if (parts.length) {
+                set.reservedParts = parts;
+            }
+        } else if (release) {
+            unset.reservedParts = "";
+        }
+        const update = { $set: set, $inc: { version: 1 }, ...(Object.keys(unset).length ? { $unset: unset } : {}) };
         // Compare-and-set on (status, version): of two concurrent writers exactly one matches; the other gets a 409.
         // Bench confirmation is internal; updatedAt is visible to customers and drives idle age/sort.
         const doc = (await ServiceJob.findOneAndUpdate(filter, update, { new: true, session, ...(benchStart ? { timestamps: false } : {}) }).lean()) as JobDoc | null;
         if (!doc) throw new RepairError(409, "conflict", "Заявку щойно змінено. Оновіть сторінку й повторіть дію.");
+        if (consume) {
+            const parts = held.length ? held : await reserveRepairParts(job, session);
+            if (!parts) throw new RepairError(409, "stock_range", "Для завершення ремонту не вистачає деталей.");
+            await settleRepairParts(parts, job.number, actor.name || actor.phone, now, true, session);
+        } else if (release) {
+            await settleRepairParts(held, job.number, actor.name || actor.phone, now, false, session);
+        }
+        if (input.action === "cancel" && job.status === "ready" && await BooksCase.exists({ _id: doc._id, "payment.method": "bank", "payment.confirmedAt": null }).session(session)) {
+            throw new RepairError(409, "pending_bank_payment", "Заявку не можна скасувати, поки банківський платіж очікує підтвердження.");
+        }
         await recordEvent(session, doc, {
-            kind: plan.event.kind, actor: { phone: actor.phone, name: actor.name, role: actor.role }, from: job.status, to: plan.to, text: plan.event.text, publicLabel: plan.event.publicLabel, data: plan.event.data, at: now,
+            kind: event.kind, actor: { phone: actor.phone, name: actor.name, role: actor.role }, from: job.status, to: doc.status, text: event.text, publicLabel: event.publicLabel, data: event.data, at: now,
         });
         return doc;
     });
 
     await logAudit({
         action: `repair.${input.action}`, entityType: "repair-job", entityId: job._id.toString(), userId: actor.phone || "track_link", userPhone: actor.phone, userName: actor.name,
-        details: { number: job.number, from: job.status, to: plan.to, via: actor.via ?? "session", ...plan.event.data },
+        details: { number: job.number, from: job.status, to: updated.status, via: actor.via ?? "session", ...plan.event.data },
     });
-    await notifyForEvent(updated, input.action, actor.phone);
+    await notifyForEvent(updated, updated.status === "waiting_parts" && plan.to === "in_repair" ? "request_part" : input.action, actor.phone);
     return updated;
 }
 
@@ -326,11 +429,10 @@ export async function performAction(jobId: string, input: ActionInput, actor: Re
 // ─── Reading ─────────────────────────────────────────────────────────
 
 async function presentForActor(job: JobDoc, actor: RepairActor, now = new Date()) {
-    void now;
     const events = await eventsOf(job._id);
     const actions = availableActions(toJobState(job), actor);
-    const staff = actor.scopes.includes("front-jobs") || actor.scopes.includes("workshop-queue");
-    return staff ? staffView(job, events, actor, actions) : clientView(job, events, actions);
+    const staff = actor.scopes.includes("front-jobs") || actor.scopes.includes("workshop-queue") || actor.scopes.includes("director-review");
+    return staff ? staffView(job, events, actor, actions, now) : clientView(job, events, actions);
 }
 
 export async function getJobForActor(jobId: string, actor: RepairActor) {
@@ -344,6 +446,7 @@ export async function getJobForActor(jobId: string, actor: RepairActor) {
 }
 
 export interface ListQuery {
+    master?: string;
     status?: RepairStatus;
     q?: string;
     page: number;
@@ -360,6 +463,11 @@ export async function listJobs(actor: RepairActor, query: ListQuery, now = new D
     if (!visible) return { items: [], total: 0, page: query.page, limit: query.limit };
 
     const and: Record<string, unknown>[] = [visible];
+    if (query.master && actor.scopes.includes("front-jobs")) {
+        const master = normalizePhone(query.master);
+        if (!master) throw new RepairError(400, "invalid_phone", "Невірний формат номера телефону");
+        and.push({ assignedMaster: master });
+    }
     if (query.status && (REPAIR_STATUSES as readonly string[]).includes(query.status)) and.push({ status: query.status });
     if (query.scope === "open") and.push({ status: { $ne: "closed" }, cancellation: null });
     if (query.scope === "archive") and.push({ $or: [{ status: "closed" }, { cancellation: { $ne: null } }] });

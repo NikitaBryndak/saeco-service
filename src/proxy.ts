@@ -20,7 +20,11 @@ export async function proxy(req: NextRequest) {
 
     const allowedPages = (token.allowedPages as string[] | undefined) ?? [];
     const page = findPageForPath(pathname);
-    if (page && !allowedPages.includes(page.slug)) {
+    // Existing admin tokens may predate this route; the page rechecks the live session.
+    const adminFinance = token.role === "admin" && (page?.slug === "bank-transfers" || page?.slug === "account-ledger");
+    const existingFinance = page?.slug === "cash-operations" && allowedPages.includes("books");
+    const existingDirector = page?.slug === "finance-analytics" && (token.role === "admin" || token.role === "director");
+    if (page && !adminFinance && !existingFinance && !existingDirector && !allowedPages.includes(page.slug)) {
         const home = homePathFor(allowedPages);
         const target = home === pathname || home === "/" ? "/" : home;
         return NextResponse.redirect(new URL(target, req.url));

@@ -13,6 +13,7 @@ export const MAX_NAME_LENGTH = 100;
 // ─── Auth / security ────────────────────────────────────────────────
 export const BCRYPT_SALT_ROUNDS = 12;
 export const OTP_LENGTH = 6;
+export const OTP_PURPOSES = ["register", "forgot-password"] as const;
 export const OTP_EXPIRY_MS = 10 * 60 * 1000;
 export const OTP_MAX_ATTEMPTS = 5;
 /** How long a verified OTP may be exchanged for registration / password reset. */

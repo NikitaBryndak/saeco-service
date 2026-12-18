@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { ACTION_NAMES, availableActions, evaluateAction, isClientOf, type EvalContext, type JobState, type RepairActor } from "@/lib/repair/rules";
 import type { ActionInput, ActionName } from "@/lib/repair/schemas";
 import { actionSchema } from "@/lib/repair/schemas";
-import { REPAIR_STATUSES, MANAGER_DISCOUNT_CAP_PERCENT, type RepairStatus } from "@/config/repair";
+import { REPAIR_STATUSES, type RepairStatus } from "@/config/repair";
 
 const NOW = new Date("2026-03-04T10:00:00Z"); // a Wednesday
 const ctx = (extra: Partial<EvalContext> = {}): EvalContext => ({ now: NOW, ...extra });
@@ -14,16 +14,18 @@ const actors = {
     otherClient: { phone: "+380670000007", name: "Інший клієнт", role: "client", scopes: ["my-orders"] },
     token: { phone: "", name: "Клієнт (посилання)", role: "client", scopes: ["my-orders"], via: "token" },
     manager: { phone: "+380670000002", name: "Ольга", role: "manager", scopes: ["front-jobs"] },
-    director: { phone: "+380670000012", name: "Директор", role: "director", scopes: ["director-ops"] },
+    directorOps: { phone: "+380670000013", name: "Операційний директор", role: "director", scopes: ["director-ops"] },
     master: { phone: MASTER, name: "Петро", role: "master", scopes: ["workshop-queue"] },
     otherMaster: { phone: "+380670000005", name: "Андрій", role: "master", scopes: ["workshop-queue"] },
-    admin: { phone: "+380670000001", name: "Адмін", role: "admin", scopes: ["my-orders", "front-jobs", "workshop-queue", "users", "audit-log"] },
+    admin: { phone: "+380670000001", name: "Адмін", role: "admin", scopes: ["my-orders", "front-jobs", "workshop-queue", "director-review", "resources", "books", "users", "audit-log"] },
     books: { phone: "+380670000010", name: "Бухгалтер", role: "accountant", scopes: ["books"] },
+    director: { phone: "+380670000012", name: "Директор", role: "reviewer", scopes: ["front-jobs", "director-review"] },
     nobody: { phone: "+380670000011", name: "Ніхто", role: "none", scopes: [] },
 } satisfies Record<string, RepairActor>;
 type Who = keyof typeof actors;
 
 const lines = [{ kind: "labour" as const, label: "Заміна насоса", quantity: 1, unitKop: 45000 }];
+const writeup = { lines: [{ kind: "work" as const, title: "Заміна насоса", qty: 1, unitPriceKop: 45000 }], workNote: "Замінено насос" };
 const validUntil = new Date(NOW.getTime() + 3 * 86_400_000);
 
 function job(status: RepairStatus, extra: Partial<JobState> = {}): JobState {
@@ -35,7 +37,7 @@ function job(status: RepairStatus, extra: Partial<JobState> = {}): JobState {
         assignedMaster: needsMaster.includes(status) ? MASTER : null,
         clientPhone: CLIENT,
         cancelled: false,
-        hasDiagnosis: needsMaster.includes(status),
+        hasDiagnosis: status === "diagnosing",
         quote: hasQuote.includes(status) ? { version: 1, validUntil } : null,
         ...extra,
     };
@@ -45,18 +47,23 @@ function job(status: RepairStatus, extra: Partial<JobState> = {}): JobState {
 const payloads: Record<ActionName, (who: Who) => ActionInput> = {
     register: () => ({ action: "register", device: { brand: "Saeco", model: "Xelsis", serial: "" } }),
     claim: () => ({ action: "claim" }),
+    start_work: () => ({ action: "start_work" }),
     assign: () => ({ action: "assign", masterPhone: MASTER }),
     start_bench: () => ({ action: "start_bench" }),
     submit_findings: () => ({ action: "submit_findings", diagnosis: "Насос не качає воду" }),
     issue_quote: () => ({ action: "issue_quote", lines, discountPercent: 0 }),
-    approve_quote: (who) => ({ action: "approve_quote", version: 1, ...(who === "manager" || who === "admin" ? { channel: "phone" as const } : {}) }),
-    decline_quote: (who) => ({ action: "decline_quote", version: 1, ...(who === "manager" || who === "admin" ? { channel: "phone" as const } : {}) }),
+    approve_quote: (who) => ({ action: "approve_quote", version: 1, ...(["manager", "director", "admin"].includes(who) ? { channel: "phone" as const } : {}) }),
+    decline_quote: (who) => ({ action: "decline_quote", version: 1, ...(["manager", "director", "admin"].includes(who) ? { channel: "phone" as const } : {}) }),
     start_repair: () => ({ action: "start_repair" }),
     request_part: () => ({ action: "request_part", note: "Насос Ulka" }),
     parts_arrived: () => ({ action: "parts_arrived" }),
     submit_qa: () => ({ action: "submit_qa", labourMinutes: 40, workNote: "Замінено насос" }),
     qa_reject: () => ({ action: "qa_reject", reason: "Тече з'єднання" }),
     qa_accept: () => ({ action: "qa_accept" }),
+    submit_writeup: () => ({ action: "submit_writeup", ...writeup }),
+    revise_writeup: () => ({ action: "revise_writeup", ...writeup, jobVersion: 3 }),
+    approve_writeup: () => ({ action: "approve_writeup", ...writeup, jobVersion: 3 }),
+    reject_writeup: () => ({ action: "reject_writeup", reason: "Уточніть роботи", jobVersion: 3 }),
     mark_paid: () => ({ action: "mark_paid" }),
     close: () => ({ action: "close" }),
     cancel: () => ({ action: "cancel", reason: "Клієнт передумав" }),
@@ -68,23 +75,28 @@ const payloads: Record<ActionName, (who: Who) => ActionInput> = {
  * in which statuses. This table is the regression pin — change a rule and this test must be updated on purpose.
  */
 const EXPECTED: Record<ActionName, { who: Who[]; from: RepairStatus[] }> = {
-    register: { who: ["manager", "admin"], from: ["pool"] },
+    register: { who: ["manager", "director", "admin"], from: ["pool"] },
     claim: { who: ["master", "otherMaster", "admin"], from: ["received"] },
-    assign: { who: ["manager", "admin"], from: ["received", "diagnosing"] },
+    start_work: { who: ["master", "admin"], from: ["diagnosing"] },
+    assign: { who: ["manager", "director", "admin"], from: ["received", "diagnosing"] },
     start_bench: { who: ["master"], from: ["diagnosing"] },
     submit_findings: { who: ["master", "admin"], from: ["diagnosing"] },
-    issue_quote: { who: ["manager", "admin"], from: ["diagnosing", "quoted"] },
-    approve_quote: { who: ["client", "token", "manager", "admin"], from: ["quoted"] },
-    decline_quote: { who: ["client", "token", "manager", "admin"], from: ["quoted"] },
+    issue_quote: { who: ["manager", "director", "admin"], from: ["diagnosing", "quoted"] },
+    approve_quote: { who: ["client", "token", "manager", "director", "admin"], from: ["quoted"] },
+    decline_quote: { who: ["client", "token", "manager", "director", "admin"], from: ["quoted"] },
     start_repair: { who: ["master", "admin"], from: ["approved"] },
     request_part: { who: ["master", "admin"], from: ["in_repair"] },
-    parts_arrived: { who: ["manager", "admin"], from: ["waiting_parts"] },
+    parts_arrived: { who: ["manager", "director", "admin"], from: ["waiting_parts"] },
     submit_qa: { who: ["master", "admin"], from: ["in_repair"] },
-    qa_reject: { who: ["manager", "admin"], from: ["qa"] },
-    qa_accept: { who: ["manager", "admin"], from: ["qa"] },
-    mark_paid: { who: ["books"], from: ["ready"] },
-    close: { who: ["manager", "admin"], from: ["paid"] },
-    cancel: { who: ["manager", "admin"], from: ["pool", "received", "diagnosing", "quoted", "approved", "in_repair", "waiting_parts", "qa", "ready"] },
+    qa_reject: { who: ["director", "admin"], from: ["qa"] },
+    qa_accept: { who: ["director", "admin"], from: ["qa"] },
+    submit_writeup: { who: ["master", "admin"], from: ["diagnosing", "in_repair"] },
+    revise_writeup: { who: ["director", "admin"], from: ["qa"] },
+    approve_writeup: { who: ["director", "admin"], from: ["qa"] },
+    reject_writeup: { who: ["director", "admin"], from: ["qa"] },
+    mark_paid: { who: [], from: [] },
+    close: { who: [], from: [] },
+    cancel: { who: ["manager", "director", "admin"], from: ["pool", "received", "diagnosing", "quoted", "approved", "in_repair", "waiting_parts", "qa", "ready"] },
     undo_cancel: { who: [], from: [] }, // covered separately: needs a cancelled job
 };
 
@@ -97,7 +109,8 @@ describe("permission matrix: every actor × every action × every status", () =>
             for (const who of Object.keys(actors) as Who[]) {
                 const shouldPass = EXPECTED[action].who.includes(who) && EXPECTED[action].from.includes(status);
                 it(`${who} ${shouldPass ? "CAN" : "cannot"} ${action} on ${status}`, () => {
-                    const state = job(status, action === "start_bench" ? { hasDiagnosis: false } : {});
+                    const reviewed = action === "revise_writeup" || action === "approve_writeup" || action === "reject_writeup";
+                    const state = job(status, reviewed ? { version: 3, repairWriteup: { from: "diagnosing" } } : action === "start_bench" ? { hasDiagnosis: false } : {});
                     if (action === "start_bench") expect(availableActions(state, actors[who]).includes(action)).toBe(shouldPass);
                     const result = evaluateAction(state, payloads[action](who), actors[who], ctx({ master: { phone: MASTER, name: "Петро" } }));
                     expect(result.ok, result.ok ? "" : `${result.code}: ${result.message}`).toBe(shouldPass);
@@ -240,18 +253,12 @@ describe("assign", () => {
 });
 
 describe("quote", () => {
-    it("cannot be issued before the master has recorded a diagnosis", () => {
-        const r = evaluateAction(job("diagnosing", { hasDiagnosis: false }), { action: "issue_quote", lines, discountPercent: 0 }, actors.manager, ctx());
-        expect(r.ok).toBe(false);
-        if (!r.ok) expect(r.code).toBe("no_diagnosis");
-    });
-
     it("computes totals server-side from the lines and starts at version 1", () => {
-        const r = evaluateAction(job("diagnosing"), { action: "issue_quote", lines: [{ kind: "labour", label: "A", quantity: 2, unitKop: 10000 }, { kind: "part", label: "B", quantity: 1, unitKop: 5050 }], discountPercent: 10 }, actors.manager, ctx());
+        const r = evaluateAction(job("diagnosing"), { action: "issue_quote", lines: [{ kind: "labour", label: "A", quantity: 2, unitKop: 10000 }, { kind: "part", label: "B", quantity: 1, unitKop: 5050 }], discountPercent: 0 }, actors.manager, ctx());
         expect(r.ok).toBe(true);
         if (r.ok) {
             const q = r.plan.set.quote as Record<string, unknown>;
-            expect(q).toMatchObject({ version: 1, subtotalKop: 25050, discountKop: 2505, totalKop: 22545, issuedBy: actors.manager.phone });
+            expect(q).toMatchObject({ version: 1, subtotalKop: 25050, discountPercent: 0, discountKop: 0, totalKop: 25050, issuedBy: actors.manager.phone });
             expect((q.validUntil as Date).getTime()).toBe(NOW.getTime() + 7 * 86_400_000);
         }
     });
@@ -260,15 +267,6 @@ describe("quote", () => {
         const r = evaluateAction(job("quoted"), { action: "issue_quote", lines, discountPercent: 0 }, actors.manager, ctx());
         expect(r.ok && r.plan.to).toBe("quoted");
         expect(r.ok && (r.plan.set.quote as { version: number }).version).toBe(2);
-    });
-
-    it(`a manager's discount is capped at ${MANAGER_DISCOUNT_CAP_PERCENT}%; the admin may exceed it`, () => {
-        const atCap = evaluateAction(job("diagnosing"), { action: "issue_quote", lines, discountPercent: MANAGER_DISCOUNT_CAP_PERCENT }, actors.manager, ctx());
-        expect(atCap.ok).toBe(true);
-        const over = evaluateAction(job("diagnosing"), { action: "issue_quote", lines, discountPercent: MANAGER_DISCOUNT_CAP_PERCENT + 0.01 }, actors.manager, ctx());
-        expect(over.ok).toBe(false);
-        if (!over.ok) expect(over.code).toBe("discount_cap");
-        expect(evaluateAction(job("diagnosing"), { action: "issue_quote", lines, discountPercent: 50 }, actors.admin, ctx()).ok).toBe(true);
     });
 
     it("approving a superseded quote version is refused (the client must see the new price)", () => {
@@ -326,9 +324,9 @@ describe("internal vs public events", () => {
     it("free text typed by staff never appears in a public label", () => {
         const probes: Array<[JobState, ActionInput, Who]> = [
             [job("in_repair"), { action: "request_part", note: "СЕКРЕТНА-НОТАТКА" }, "master"],
-            [job("qa"), { action: "qa_reject", reason: "СЕКРЕТНА-НОТАТКА" }, "manager"],
+            [job("qa"), { action: "qa_reject", reason: "СЕКРЕТНА-НОТАТКА" }, "admin"],
             [job("in_repair"), { action: "cancel", reason: "СЕКРЕТНА-НОТАТКА" }, "manager"],
-            [job("paid"), { action: "close", handoverNote: "СЕКРЕТНА-НОТАТКА" }, "manager"],
+            [job("qa", { version: 3, repairWriteup: { from: "diagnosing" } }), { action: "reject_writeup", reason: "СЕКРЕТНА-НОТАТКА", jobVersion: 3 }, "director"],
         ];
         for (const [j, input, who] of probes) {
             const r = evaluateAction(j, input, actors[who], ctx());
@@ -347,7 +345,9 @@ describe("availableActions (drives the UI buttons)", () => {
         expect(set(job("pool"), "manager")).toEqual(["cancel", "register"]);
         expect(set(job("received"), "master")).toEqual(["claim"]);
         expect(set(job("received", { assignedMaster: MASTER }), "otherMaster")).toEqual([]);
-        expect(set(job("diagnosing"), "master")).toEqual(["submit_findings"]);
+        expect(set(job("diagnosing", { hasDiagnosis: false }), "master")).toEqual(["start_bench", "start_work", "submit_findings", "submit_writeup"]);
+        expect(set(job("diagnosing", { hasDiagnosis: false, repairStartedAt: NOW }), "master")).toEqual(["start_bench", "submit_findings", "submit_writeup"]);
+        expect(set(job("diagnosing", { hasDiagnosis: false, benchStartedAt: NOW }), "master")).toEqual(["start_work", "submit_findings", "submit_writeup"]);
         expect(set(job("quoted"), "client")).toEqual(["approve_quote", "decline_quote"]);
         expect(set(job("quoted"), "otherClient")).toEqual([]);
         expect(set(job("ready"), "client")).toEqual([]);

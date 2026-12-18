@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { LIMITS, QUOTE_LINE_KINDS } from "@/config/repair";
-import { percentOfKop } from "@/shared/money";
 
 export interface QuoteLine {
     kind: (typeof QUOTE_LINE_KINDS)[number];
@@ -18,12 +17,6 @@ export const quoteLineSchema = z.object({
 
 export const quoteLinesSchema = z.array(quoteLineSchema).min(1, "Додайте хоча б одну позицію").max(LIMITS.maxLines, "Занадто багато позицій");
 
-export const discountSchema = z
-    .number({ error: "Знижка має бути числом" })
-    .min(0, "Знижка не може бути від'ємною")
-    .max(100, "Знижка не може перевищувати 100%")
-    .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-9, "Знижка: не більше двох знаків після коми");
-
 export interface QuoteTotals {
     subtotalKop: number;
     discountKop: number;
@@ -31,8 +24,7 @@ export interface QuoteTotals {
 }
 
 /** Totals are always computed server-side from the lines; a client-supplied total is never trusted. */
-export function computeQuote(lines: readonly QuoteLine[], discountPercent: number): QuoteTotals {
+export function computeQuote(lines: readonly QuoteLine[]): QuoteTotals {
     const subtotalKop = lines.reduce((sum, l) => sum + l.quantity * l.unitKop, 0);
-    const discountKop = percentOfKop(subtotalKop, discountPercent);
-    return { subtotalKop, discountKop, totalKop: subtotalKop - discountKop };
+    return { subtotalKop, discountKop: 0, totalKop: subtotalKop };
 }

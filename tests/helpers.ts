@@ -73,6 +73,19 @@ export function jsonRequest(url: string, method: string, body?: unknown, headers
     });
 }
 
+export function photoCreationRequest(url: string, input: unknown, photo = new File([
+    Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=", "base64")),
+], "intake.png", { type: "image/png" }), headers: Record<string, string> = {}): Request {
+    const form = new FormData();
+    form.set("data", JSON.stringify(input));
+    form.set("file", photo);
+    return new Request(`http://localhost${url}`, {
+        method: "POST",
+        headers: { host: "localhost", origin: "http://localhost", ...headers },
+        body: form,
+    });
+}
+
 import { actorFor, type Actor } from "@/lib/guards";
 
 /** A service-level actor for a test user (same construction the API guard uses). */

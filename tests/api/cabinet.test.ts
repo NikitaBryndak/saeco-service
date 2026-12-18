@@ -16,7 +16,7 @@ import ServiceJob from "@/models/serviceJob";
 import JobEvent from "@/models/jobEvent";
 import { claimNext, performAction } from "@/lib/repair/service";
 import { MASTER_WIP_LIMIT } from "@/config/repair";
-import { makeCast, makeUser, signInAs, jsonRequest, params, actorOf, PHONES, type TestUser } from "../helpers";
+import { makeCast, makeUser, signInAs, jsonRequest, photoCreationRequest, params, actorOf, PHONES, type TestUser } from "../helpers";
 
 let cast: Awaited<ReturnType<typeof makeCast>>;
 let ip = 0;
@@ -74,19 +74,27 @@ describe("intake data", () => {
 
     it("a walk-in carries all of it from the first moment", async () => {
         await signInAs(cast.manager);
-        const r = await json(await jobsCreate(jsonRequest("/api/jobs", "POST", { name: "Іван Петренко", phoneNumber: "0671234567", description: "Приніс на ремонт, не гріє воду", device: { brand: "krups", serial: "k-1" }, faultCategory: "no_power", accessories: ["drip_tray"] }) as NextRequest));
+        const r = await json(await jobsCreate(photoCreationRequest("/api/jobs", {
+            name: "Іван Петренко", phoneNumber: "0671234567", description: "Приніс на ремонт, не гріє воду", device: { brand: "krups", serial: "k-1" },
+            faultCategory: "no_power", intakeNote: "  Тріщина на кришці  ", missingAccessories: ["drip_tray", "cappuccinatore", "drip_tray"], accessories: ["water_tank"],
+        }) as NextRequest));
         expect(r.status).toBe(201);
-        expect(await ServiceJob.findById(r.body.id).lean()).toMatchObject({ faultCategory: "no_power", accessories: ["drip_tray"], device: { brand: "Krups", serial: "K-1" } });
+        const { id } = r.body;
+        const detail = await json(await jobGet(jsonRequest(`/api/jobs/${id}`, "GET") as NextRequest, params({ id })));
+        expect(detail.body).toMatchObject({
+            faultCategory: "no_power", accessories: ["water_tank"], missingAccessories: ["drip_tray", "cappuccinatore"], intakeNote: "Тріщина на кришці",
+            device: { brand: "Krups", serial: "K-1" },
+        });
     });
 
     it("the client's own view shows the fault category but never accessories or internals", async () => {
-        const j = await received({ faultCategory: "leak" }, { accessories: ["water_tank"], note: "ВНУТРІШНЯ-НОТАТКА" });
+        const j = await received({ faultCategory: "leak", intakeNote: "ВНУТРІШНЯ-НОТАТКА", missingAccessories: ["bean_hopper"] }, { accessories: ["water_tank"] });
         await signInAs(cast.client);
         const res = await jobGet(jsonRequest(`/api/jobs/${j.id}`, "GET") as NextRequest, params({ id: j.id }));
         const body = await res.json();
         expect(body.faultCategory).toBe("leak");
         expect(body.step).toBe(0);
-        expect(JSON.stringify(body)).not.toMatch(/water_tank|ВНУТРІШНЯ|accessories|intakeNote/);
+        expect(JSON.stringify(body)).not.toMatch(/water_tank|bean_hopper|ВНУТРІШНЯ|accessories|missingAccessories|intakeNote/);
     });
 });
 
@@ -178,7 +186,7 @@ describe("statistics", () => {
         const c = await received({ phoneNumber: "+380671000006", description: "Третій, у діагностиці" });
         await act(cast.master, c.id, { action: "claim" });
         await act(cast.master, c.id, { action: "submit_findings", diagnosis: "Знос" });
-        await act(cast.manager, c.id, { action: "issue_quote", lines: [{ kind: "labour", label: "Робота", quantity: 2, unitKop: 50000 }], discountPercent: 10 });
+        await act(cast.manager, c.id, { action: "issue_quote", lines: [{ kind: "labour", label: "Робота", quantity: 2, unitKop: 50000 }] });
         await act(cast.manager, a.id, { action: "cancel", reason: "Дублікат" });
         void b;
         await signInAs(cast.manager);
@@ -187,7 +195,7 @@ describe("statistics", () => {
         expect(s.cancelled).toBe(1);
         expect(s.ball).toEqual({ manager: 0, workshop: 1, client: 1 });
         expect(s.unassigned).toBe(1);
-        expect(s.pipelineKop).toBe(90000); // 2 × 500 ₴ − 10 %
+        expect(s.pipelineKop).toBe(100000); // 2 × 500 ₴
         expect(s.createdLast7d).toBe(3);
         expect(s.readyLast7d).toBe(0);
         expect(s.avgHoursToReady).toBeNull();
@@ -201,7 +209,7 @@ describe("statistics", () => {
         await act(cast.client, j.id, { action: "approve_quote", version: 1 });
         await act(cast.master, j.id, { action: "start_repair" });
         await act(cast.master, j.id, { action: "submit_qa", labourMinutes: 30, workNote: "Замінено насос" });
-        await act(cast.manager, j.id, { action: "qa_accept" });
+        await act(cast.admin, j.id, { action: "qa_accept" });
         await ServiceJob.collection.updateOne({ _id: (await ServiceJob.findById(j.id).lean())!._id }, { $set: { createdAt: new Date(Date.now() - 50 * 3_600_000), readyAt: new Date(Date.now() - 2 * 3_600_000) } });
         await signInAs(cast.manager);
         const s = (await get(statsGet, "/api/jobs/stats")).body;

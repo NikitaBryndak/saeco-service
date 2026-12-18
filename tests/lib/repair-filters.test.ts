@@ -44,6 +44,16 @@ describe("Mongo ball filters mirror the pure ballWith (every combination)", () =
         expect(new Set(all.flat()).size).toBe(all.flat().length);
     });
 
+    it("returns a rejected write-up to the assigned technician even after diagnosis", async () => {
+        const doc = await make({
+            status: "diagnosing", assignedMaster: "+380670000004", diagnosis: "Знос помпи",
+            repairWriteup: { from: "diagnosing", lines: [{ kind: "work", title: "Заміна помпи", qty: 1, unitPriceKop: 50000 }], totalKop: 50000, discountKop: 0 },
+        });
+        expect(await ServiceJob.exists({ _id: doc._id, ...BALL_FILTERS.workshop })).not.toBeNull();
+        expect(await ServiceJob.exists({ _id: doc._id, ...BALL_FILTERS.manager })).toBeNull();
+        expect(ballWith({ status: "diagnosing", assignedMaster: "+380670000004", cancelled: false, hasDiagnosis: true, hasWriteup: true })).toBe("workshop");
+    });
+
     it("a job with a missing diagnosis field is treated as undiagnosed", async () => {
         const doc = await make({ status: "diagnosing", assignedMaster: "+380670000004" });
         await ServiceJob.collection.updateOne({ _id: doc._id }, { $unset: { diagnosis: "" } });

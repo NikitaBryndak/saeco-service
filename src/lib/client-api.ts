@@ -1,4 +1,4 @@
-/** Tiny fetch wrapper for the browser: JSON in, `{ ok, status, data }` out. Never throws on HTTP errors. */
+/** Tiny fetch wrapper for JSON or multipart requests. Never throws on HTTP errors. */
 export interface ApiResult<T> {
     ok: boolean;
     status: number;
@@ -7,10 +7,11 @@ export interface ApiResult<T> {
 
 export async function api<T = Record<string, unknown>>(url: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<ApiResult<T>> {
     try {
+        const multipart = init.body instanceof FormData ? init.body : undefined;
         const res = await fetch(url, {
             method: init.method ?? "GET",
-            headers: init.body === undefined ? undefined : { "Content-Type": "application/json" },
-            body: init.body === undefined ? undefined : JSON.stringify(init.body),
+            headers: init.body === undefined || multipart ? undefined : { "Content-Type": "application/json" },
+            body: multipart ?? (init.body === undefined ? undefined : JSON.stringify(init.body)),
             cache: "no-store",
             signal: init.signal,
         });

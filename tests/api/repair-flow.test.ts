@@ -11,12 +11,13 @@ import { GET as notificationsGet } from "@/app/api/notifications/route";
 import { POST as notificationsRead } from "@/app/api/notifications/read/route";
 import ServiceJob from "@/models/serviceJob";
 import JobEvent from "@/models/jobEvent";
+import BooksCase from "@/models/booksCase";
 import Notification from "@/models/notification";
 import AuditLog from "@/models/auditLog";
 import User from "@/models/user";
 import { performAction } from "@/lib/repair/service";
 import { sendSMS } from "@/lib/sms";
-import { makeCast, signInAs, jsonRequest, params, actorOf, PHONES, type TestUser } from "../helpers";
+import { makeCast, signInAs, jsonRequest, photoCreationRequest, params, actorOf, PHONES, type TestUser } from "../helpers";
 
 let cast: Awaited<ReturnType<typeof makeCast>>;
 let ipCounter = 0;
@@ -57,17 +58,16 @@ async function newPoolJob() {
 }
 
 /** Drives a job to the requested point of the happy path using the real HTTP handlers. */
-async function advance(id: string, to: "received" | "diagnosing" | "findings" | "quoted" | "approved" | "in_repair" | "qa" | "ready") {
-    const order = ["received", "diagnosing", "findings", "quoted", "approved", "in_repair", "qa", "ready"] as const;
+async function advance(id: string, to: "received" | "diagnosing" | "quoted" | "approved" | "in_repair" | "qa" | "ready") {
+    const order = ["received", "diagnosing", "quoted", "approved", "in_repair", "qa", "ready"] as const;
     const steps: Record<(typeof order)[number], () => Promise<{ status: number; body: unknown }>> = {
         received: () => act(cast.manager, id, { action: "register", device: { brand: "Saeco", model: "Xelsis" } }),
         diagnosing: () => act(cast.master, id, { action: "claim" }),
-        findings: () => act(cast.master, id, { action: "submit_findings", diagnosis: "Знос насоса" }),
-        quoted: () => act(cast.manager, id, { action: "issue_quote", lines: LINES, discountPercent: 5, clientNote: "Гарантія 6 місяців" }),
+        quoted: () => act(cast.manager, id, { action: "issue_quote", lines: LINES, clientNote: "Гарантія 6 місяців" }),
         approved: () => act(cast.client, id, { action: "approve_quote", version: 1 }),
         in_repair: () => act(cast.master, id, { action: "start_repair" }),
         qa: () => act(cast.master, id, { action: "submit_qa", labourMinutes: 50, workNote: "Замінено насос і прокладки" }),
-        ready: () => act(cast.manager, id, { action: "qa_accept" }),
+        ready: () => act(cast.admin, id, { action: "qa_accept" }),
     };
     for (const step of order) {
         const r = await steps[step]();
@@ -84,19 +84,20 @@ describe("happy path through the real handlers", () => {
         const job = (await ServiceJob.findById(id).lean())!;
         expect(job.status).toBe("ready");
         expect(job.assignedMaster).toBe(PHONES.master);
-        expect(job.quote).toMatchObject({ version: 1, subtotalKop: 165000, discountKop: 8250, totalKop: 156750, approvedVersion: 1, approvalChannel: "portal" });
+        expect(job.diagnosis).toBe("");
+        expect(job.quote).toMatchObject({ version: 1, subtotalKop: 165000, discountPercent: 0, discountKop: 0, totalKop: 165000, approvedVersion: 1, approvalChannel: "portal" });
         expect(job.labourMinutes).toBe(50);
-        expect(job.version).toBe(8); // one bump per transition
+        expect(job.version).toBe(7); // one bump per transition
 
         const events = await JobEvent.find({ jobId: id }).sort({ at: 1, _id: 1 }).lean();
-        expect(events.map((e) => e.kind)).toEqual(["created", "register", "claim", "submit_findings", "issue_quote", "approve_quote", "start_repair", "submit_qa", "qa_accept"]);
-        expect(events.map((e) => e.toStatus)).toEqual(["pool", "received", "diagnosing", "diagnosing", "quoted", "approved", "in_repair", "qa", "ready"]);
+        expect(events.map((e) => e.kind)).toEqual(["created", "register", "claim", "issue_quote", "approve_quote", "start_repair", "submit_qa", "qa_accept"]);
+        expect(events.map((e) => e.toStatus)).toEqual(["pool", "received", "diagnosing", "quoted", "approved", "in_repair", "qa", "ready"]);
         // every event records the real actor, not a client-supplied one
         expect(events.find((e) => e.kind === "claim")).toMatchObject({ byPhone: PHONES.master, byRole: "master" });
         expect(events.find((e) => e.kind === "approve_quote")).toMatchObject({ byPhone: PHONES.client, byRole: "client" });
 
         const audit = await AuditLog.find({ entityId: id }).lean();
-        expect(audit.map((a) => a.action).sort()).toEqual(["repair.approve_quote", "repair.claim", "repair.created", "repair.issue_quote", "repair.qa_accept", "repair.register", "repair.start_repair", "repair.submit_findings", "repair.submit_qa"].sort());
+        expect(audit.map((a) => a.action).sort()).toEqual(["repair.approve_quote", "repair.claim", "repair.created", "repair.issue_quote", "repair.qa_accept", "repair.register", "repair.start_repair", "repair.submit_qa"].sort());
 
         // the public page shows the story, in order, without leaking internals
         const track = await json(await trackGet(jsonRequest(`/api/public/track/${token}`, "GET") as NextRequest, params({ token })));
@@ -107,24 +108,116 @@ describe("happy path through the real handlers", () => {
         ]);
     });
 
-    it("the books actor can take a ready job to paid and the manager closes it (money-phase hook is real, just not exposed yet)", async () => {
+    it("keeps ready jobs with pending bank payments in reconciliation when cancellation is attempted", async () => {
         const { id } = await newPoolJob();
         await advance(id, "ready");
-        // The manager cannot mark paid; nobody has the 'books' scope yet, so the API offers no such path.
-        expect((await act(cast.manager, id, { action: "mark_paid" })).status).toBe(403);
-        expect((await act(cast.admin, id, { action: "mark_paid" })).status).toBe(403);
+        await BooksCase.create({ _id: id, payment: { method: "bank", amountKop: 165000, recordedAt: new Date(), recordedBy: PHONES.admin } });
+        const cancelled = await act(cast.manager, id, { action: "cancel", reason: "Клієнт передумав" });
+        expect(cancelled.status).toBe(409);
+        expect(await ServiceJob.findById(id).lean()).toMatchObject({ status: "ready", cancellation: null, version: 7 });
+        expect(await JobEvent.countDocuments({ jobId: id, kind: "cancel" })).toBe(0);
+    });
 
-        const books = { phone: "+380670000010", name: "Бухгалтер", role: "accountant", scopes: ["books"] };
-        await performAction(id, { action: "mark_paid" }, { ...books, scopes: ["books", "front-jobs"] });
-        expect((await ServiceJob.findById(id).lean())!.status).toBe("paid");
-        expect((await act(cast.manager, id, { action: "cancel", reason: "Передумали" })).status).toBe(409); // too late to cancel once paid
-        const closed = await act(cast.manager, id, { action: "close", handoverNote: "Видано власнику" });
-        expect(closed.status).toBe(200);
-        expect(closed.body.status).toBe("closed");
-        // terminal
-        for (const action of [{ action: "close" }, { action: "claim" }, { action: "cancel", reason: "ще раз" }]) {
-            expect([403, 409]).toContain((await act(cast.manager, id, action)).status);
-        }
+    it("generic actions cannot bypass recorded payment or handover", async () => {
+        const { id } = await newPoolJob();
+        await advance(id, "ready");
+        const books = { phone: "+380670000010", name: "Бухгалтер", role: "accountant", scopes: ["books", "front-jobs"] };
+        await expect(performAction(id, { action: "mark_paid" }, books)).rejects.toMatchObject({ status: 403 });
+        expect((await act(cast.admin, id, { action: "mark_paid" })).status).toBe(403);
+        expect((await ServiceJob.findById(id).lean())?.status).toBe("ready");
+        await ServiceJob.updateOne({ _id: id }, { $set: { status: "paid" } });
+        expect((await act(cast.manager, id, { action: "close" })).status).toBe(403);
+        expect((await ServiceJob.findById(id).lean())?.status).toBe("paid");
+    });
+
+    it("returns a work-only report to its assigned technician, persists edits and exposes only the approved total", async () => {
+        const { id, token } = await newPoolJob();
+        await advance(id, "diagnosing");
+        const line = { kind: "work", title: "Налаштування млина", qty: 1, unitPriceKop: 12500 };
+        const report = { lines: [line], workNote: "Налаштовано млин" };
+        const submit = { action: "submit_writeup", ...report };
+        const director = { phone: "+380670000012", name: "Директор", role: "reviewer", scopes: ["director-review"] };
+        const first = await act(cast.master, id, submit);
+        expect(first.status).toBe(200);
+        expect(first.body).toMatchObject({ status: "qa", repairWriteup: { totalKop: 12500, lines: [line] } });
+        expect((await act(cast.admin, id, { action: "qa_accept" })).status).toBe(409);
+        expect((await act(cast.manager, id, { action: "approve_writeup", ...report, jobVersion: first.body.version })).status).toBe(403);
+        const publicBefore = await json(await trackGet(jsonRequest(`/api/public/track/${token}`, "GET") as NextRequest, params({ token })));
+        expect(publicBefore.body).not.toHaveProperty("payableKop");
+        expect(publicBefore.body).not.toHaveProperty("repairWriteup");
+
+        await performAction(id, { action: "reject_writeup", jobVersion: first.body.version, reason: "Уточніть виконані роботи" }, director);
+        expect((await ServiceJob.findById(id).lean())).toMatchObject({ status: "diagnosing", assignedMaster: PHONES.master, qaRejectReason: "Уточніть виконані роботи" });
+        const submitted = await act(cast.master, id, submit);
+        const corrected = { lines: [{ ...line, catalogId: "5fb2f55a235b713ba5da0a87" }, { kind: "part" as const, title: "Нестандартна прокладка", qty: 2, unitPriceKop: 1500 }], workNote: "Налаштовано млин, замінено прокладки" };
+        const edit = await act(cast.admin, id, { action: "revise_writeup", ...corrected, jobVersion: submitted.body.version });
+        expect(edit.body).toMatchObject({ status: "qa", repairWriteup: { lines: corrected.lines, totalKop: 15500 } });
+        expect((await act(cast.admin, id, { action: "approve_writeup", ...report, jobVersion: submitted.body.version })).status).toBe(409);
+        const approved = await act(cast.admin, id, { action: "approve_writeup", ...corrected, jobVersion: edit.body.version });
+        expect(approved.body).toMatchObject({ status: "approved", readyAt: null });
+        const event = await JobEvent.findOne({ jobId: id, kind: "approve_writeup" }).lean();
+        expect(event).toMatchObject({ byPhone: PHONES.admin, fromStatus: "qa", toStatus: "approved", data: { totalKop: 15500 } });
+        const authorised = await json(await trackGet(jsonRequest(`/api/public/track/${token}`, "GET") as NextRequest, params({ token })));
+        expect(authorised.body).not.toHaveProperty("payableKop");
+        expect((await act(cast.admin, id, { action: "qa_accept" })).status).toBe(409);
+        expect((await act(cast.master, id, { action: "start_repair" })).body.status).toBe("in_repair");
+        const finished = await act(cast.master, id, { action: "submit_qa" });
+        expect(finished.body.status).toBe("qa");
+        expect(finished.body.readyAt).toBeNull();
+        expect((await act(cast.admin, id, { action: "qa_accept" })).body.status).toBe("ready");
+        const publicAfter = await json(await trackGet(jsonRequest(`/api/public/track/${token}`, "GET") as NextRequest, params({ token })));
+        expect(publicAfter.body).toMatchObject({ status: "ready", payableKop: 15500 });
+        expect(publicAfter.body).not.toHaveProperty("repairWriteup");
+        await signInAs(cast.client);
+        const clientAfter = await json(await jobGet(jsonRequest(`/api/jobs/${id}`, "GET") as NextRequest, params({ id })));
+        expect(clientAfter.body).toMatchObject({ status: "ready", payableKop: 15500 });
+        expect(clientAfter.body).not.toHaveProperty("repairWriteup");
+    });
+
+    it("records physical work start separately from manager assignment", async () => {
+        const { id } = await newPoolJob();
+        await advance(id, "received");
+        const assigned = await act(cast.manager, id, { action: "assign", masterPhone: PHONES.master });
+        expect(assigned.body).toMatchObject({ status: "diagnosing", repairStartedAt: null });
+        const started = await act(cast.master, id, { action: "start_work" });
+        expect(started.body).toMatchObject({ status: "diagnosing", repairStartedAt: expect.any(String) });
+        expect(started.body.actions).not.toContain("start_work");
+        expect(await JobEvent.findOne({ jobId: id, kind: "start_work" }).lean()).toMatchObject({ byPhone: PHONES.master, at: new Date(started.body.repairStartedAt) });
+    });
+
+    it("creates a phone reservation without custody and filters the front list by assigned master", async () => {
+        await signInAs(cast.manager);
+        const reservation = await json(await jobsCreate(jsonRequest("/api/jobs", "POST", {
+            name: "Марія Коваль", phoneNumber: PHONES.client, description: "Кавомашина шумить", source: "phone", device: {}, urgency: "urgent",
+        }) as NextRequest));
+        expect(reservation.status).toBe(201);
+        const { id } = reservation.body;
+        const pool = await ServiceJob.findById(id).lean();
+        expect(pool).toMatchObject({ status: "pool", source: "phone" });
+        expect(pool?.receivedAt).toBeUndefined();
+        expect(pool?.slaDueAt).toBeUndefined();
+        expect(await JobEvent.countDocuments({ jobId: id, kind: "register" })).toBe(0);
+        await advance(id, "diagnosing");
+        await signInAs(cast.manager);
+        const getList = (master: string) => jobsList(jsonRequest(`/api/jobs?master=${encodeURIComponent(master)}`, "GET") as NextRequest).then(json);
+        const matching = await getList(PHONES.master);
+        expect(matching.body.items[0]).toMatchObject({ id, receivedAt: expect.any(String) });
+        expect((await getList(PHONES.master2)).body.items).toEqual([]);
+    });
+
+    it("requires renewed client consent if an approved legacy quote is exceeded after the original discount", async () => {
+        const { id } = await newPoolJob();
+        await advance(id, "in_repair");
+        await ServiceJob.updateOne({ _id: id }, { $set: { "quote.discountPercent": 5, "quote.discountKop": 8250, "quote.totalKop": 156750 } });
+        const report = { lines: [{ kind: "work", title: "Комплексний ремонт", qty: 2, unitPriceKop: 100000 }], workNote: "Комплексний ремонт" };
+        const submitted = await act(cast.master, id, { action: "submit_writeup", ...report });
+        expect(submitted.body).toMatchObject({ repairWriteup: { totalKop: 190000, discountKop: 10000 } });
+        const decision = { action: "approve_writeup", ...report, jobVersion: submitted.body.version };
+        expect((await act(cast.admin, id, decision)).status).toBe(400);
+        expect((await ServiceJob.findById(id).lean())?.status).toBe("qa");
+        expect((await act(cast.admin, id, { ...decision, consentChannel: "phone" })).status).toBe(200);
+        expect(await JobEvent.findOne({ jobId: id, kind: "approve_writeup" }).lean()).toMatchObject({ data: { consentChannel: "phone", previousTotalKop: 156750, totalKop: 190000 } });
+        expect((await ServiceJob.findById(id).lean())?.quote).toMatchObject({ approvedVersion: 1, totalKop: 156750, discountPercent: 5, discountKop: 8250 });
     });
 });
 
@@ -132,7 +225,7 @@ describe("failed transitions change nothing", () => {
     it("a rejected action writes no event, no audit and no version bump", async () => {
         const { id } = await newPoolJob();
         const before = { events: await JobEvent.countDocuments(), audit: await AuditLog.countDocuments(), job: await ServiceJob.findById(id).lean() };
-        const r = await act(cast.manager, id, { action: "qa_accept" }); // wrong status
+        const r = await act(cast.admin, id, { action: "qa_accept" }); // wrong status
         expect(r.status).toBe(409);
         expect(await JobEvent.countDocuments()).toBe(before.events);
         expect(await AuditLog.countDocuments()).toBe(before.audit);
@@ -207,7 +300,7 @@ describe("concurrency", () => {
         const m2 = await actorOf(cast.manager2);
         await Promise.allSettled([
             performAction(id, { action: "issue_quote", lines: LINES, discountPercent: 0 }, m1),
-            performAction(id, { action: "issue_quote", lines: LINES, discountPercent: 3 }, m2),
+            performAction(id, { action: "issue_quote", lines: LINES.slice(1), discountPercent: 0 }, m2),
         ]);
         const versions = (await JobEvent.find({ jobId: id, kind: "issue_quote" }).lean()).map((e) => (e.data as { version: number }).version);
         expect(new Set(versions).size).toBe(versions.length);
@@ -233,19 +326,18 @@ describe("quote flow rules over HTTP", () => {
         expect((await act(cast.client, id, { action: "approve_quote", version: 2 })).status).toBe(200);
     });
 
-    it("enforces the manager discount cap, while the admin can override", async () => {
+    it("rejects nonzero discounts on new quotes for managers and admins", async () => {
         const { id } = await newPoolJob();
-        await advance(id, "findings");
-        const over = await act(cast.manager, id, { action: "issue_quote", lines: LINES, discountPercent: 25 });
-        expect(over.status).toBe(403);
-        expect(over.body.code).toBe("discount_cap");
+        await advance(id, "diagnosing");
+        expect(await act(cast.manager, id, { action: "issue_quote", lines: LINES, discountPercent: 0.01 })).toMatchObject({ status: 400, body: { field: "discountPercent" } });
+        expect(await act(cast.admin, id, { action: "issue_quote", lines: LINES, discountPercent: 25 })).toMatchObject({ status: 400, body: { field: "discountPercent" } });
         expect((await ServiceJob.findById(id).lean())!.quote).toBeNull();
-        expect((await act(cast.admin, id, { action: "issue_quote", lines: LINES, discountPercent: 25 })).status).toBe(200);
+        expect(await JobEvent.countDocuments({ jobId: id, kind: "issue_quote" })).toBe(0);
     });
 
-    it("ignores a client-supplied total: only lines and discount count", async () => {
+    it("ignores a client-supplied total: only line amounts count", async () => {
         const { id } = await newPoolJob();
-        await advance(id, "findings");
+        await advance(id, "diagnosing");
         await act(cast.manager, id, { action: "issue_quote", lines: LINES, discountPercent: 0, totalKop: 1, subtotalKop: 1, version: 99 });
         expect((await ServiceJob.findById(id).lean())!.quote).toMatchObject({ version: 1, totalKop: 165000 });
     });
@@ -291,11 +383,12 @@ describe("repair loop rules", () => {
         expect((await ServiceJob.findById(id).lean())!.partNote).toBeUndefined();
 
         await act(cast.master, id, { action: "submit_qa", labourMinutes: 30, workNote: "Замінено термоблок" });
-        const rej = await act(cast.manager, id, { action: "qa_reject", reason: "Протікає" });
+        expect((await act(cast.manager, id, { action: "qa_accept" })).status).toBe(403);
+        const rej = await act(cast.admin, id, { action: "qa_reject", reason: "Протікає" });
         expect(rej.body.status).toBe("in_repair");
         expect(rej.body.qaRejectReason).toBe("Протікає");
         await act(cast.master, id, { action: "submit_qa", labourMinutes: 15, workNote: "Підтягнуто з'єднання" });
-        const ok = await act(cast.manager, id, { action: "qa_accept" });
+        const ok = await act(cast.admin, id, { action: "qa_accept" });
         expect(ok.body.status).toBe("ready");
         expect(ok.body.qaRejectReason).toBe(""); // cleared on acceptance
     });
@@ -339,16 +432,15 @@ describe("visibility", () => {
     it("a client's view hides internals: staff names, diagnosis, notes, phones, other people's data", async () => {
         const { id } = await newPoolJob();
         await advance(id, "quoted");
-        await act(cast.master, id, { action: "submit_findings", diagnosis: "СЕКРЕТНИЙ-ДІАГНОЗ" }).catch(() => null);
-        await act(cast.manager, id, { action: "register", device: { brand: "Saeco" } }).catch(() => null);
+        await ServiceJob.updateOne({ _id: id }, { $set: { diagnosis: "СЕКРЕТНИЙ-ДІАГНОЗ", intakeNote: "СЕКРЕТНИЙ-КОМЕНТАР" } });
         await signInAs(cast.client);
         const view = await json(await jobGet(jsonRequest(`/api/jobs/${id}`, "GET") as NextRequest, params({ id })));
         expect(view.status).toBe(200);
         const text = JSON.stringify(view.body);
-        for (const secret of ["СЕКРЕТНИЙ", "Знос насоса", "Менеджер Ольга", "Майстер Петро", PHONES.master, PHONES.manager, "assignedMaster", "issuedBy", "diagnosis", "intakeNote", "createdBy"]) {
+        for (const secret of ["СЕКРЕТНИЙ", "Менеджер Ольга", "Майстер Петро", PHONES.master, PHONES.manager, "assignedMaster", "issuedBy", "diagnosis", "intakeNote", "createdBy"]) {
             expect(text, secret).not.toContain(secret);
         }
-        expect(view.body.quote).toMatchObject({ version: 1, totalKop: 156750 });
+        expect(view.body.quote).toMatchObject({ version: 1, totalKop: 165000 });
         expect(view.body.actions.sort()).toEqual(["approve_quote", "decline_quote"]);
     });
 
@@ -360,7 +452,7 @@ describe("visibility", () => {
         expect(list.body.items).toHaveLength(1);
         const text = JSON.stringify(list.body);
         for (const secret of ["Майстер Петро", "Менеджер Ольга", PHONES.master, PHONES.manager, "assignedMaster"]) expect(text, secret).not.toContain(secret);
-        expect(list.body.items[0].totalKop).toBe(156750);
+        expect(list.body.items[0].totalKop).toBe(165000);
         // staff still see who holds the job
         await signInAs(cast.manager);
         const staffList = await json(await jobsList(jsonRequest("/api/jobs", "GET") as NextRequest));
@@ -444,7 +536,7 @@ describe("walk-in registration", () => {
 
     it("creates a received job, a pending client account and the SLA", async () => {
         await signInAs(cast.manager);
-        const res = await json(await jobsCreate(jsonRequest("/api/jobs", "POST", { ...body, sendActivationLink: true }) as NextRequest));
+        const res = await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, sendActivationLink: true }) as NextRequest));
         expect(res.status).toBe(201);
         expect(res.body.activation).toEqual({ requested: true, sent: true });
         const job = (await ServiceJob.findById(res.body.id).lean())!;
@@ -456,14 +548,14 @@ describe("walk-in registration", () => {
         const sms = vi.mocked(sendSMS).mock.calls[0];
         expect(sms[0]).toBe("+380671234567");
         expect(sms[1]).toMatch(/\/activate\?token=[0-9a-f]{32}/);
-        expect((await JobEvent.find({ jobId: res.body.id }).lean()).map((e) => e.kind)).toEqual(["created", "register"]);
+        expect((await JobEvent.find({ jobId: res.body.id }).sort({ at: 1 }).lean()).map((e) => e.kind)).toEqual(["created", "register", "attachment"]);
     });
 
     it("does not touch an existing client account, and a failed SMS does not fail the registration", async () => {
         await signInAs(cast.manager);
         vi.mocked(sendSMS).mockRejectedValueOnce(new Error("gateway down"));
         vi.spyOn(console, "error").mockImplementation(() => {});
-        const res = await json(await jobsCreate(jsonRequest("/api/jobs", "POST", { ...body, phoneNumber: PHONES.client, sendActivationLink: true }) as NextRequest));
+        const res = await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, phoneNumber: PHONES.client, sendActivationLink: true }) as NextRequest));
         expect(res.status).toBe(201);
         expect(res.body.activation.sent).toBe(false);
         expect(await User.countDocuments({ phoneNumber: PHONES.client })).toBe(1);
@@ -472,8 +564,8 @@ describe("walk-in registration", () => {
 
     it("requires a brand, a valid phone, and the front scope", async () => {
         await signInAs(cast.manager);
-        expect((await json(await jobsCreate(jsonRequest("/api/jobs", "POST", { ...body, device: { brand: "" } }) as NextRequest))).status).toBe(400);
-        expect((await json(await jobsCreate(jsonRequest("/api/jobs", "POST", { ...body, phoneNumber: "abc" }) as NextRequest))).status).toBe(400);
+        expect((await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, device: { brand: "" } }) as NextRequest))).status).toBe(400);
+        expect((await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, phoneNumber: "abc" }) as NextRequest))).status).toBe(400);
         for (const who of [cast.master, cast.client]) {
             await signInAs(who);
             expect((await json(await jobsCreate(jsonRequest("/api/jobs", "POST", body) as NextRequest))).status).toBe(403);
@@ -484,7 +576,8 @@ describe("walk-in registration", () => {
 
     it("the client sees the job in their cabinet after activating (matched by phone)", async () => {
         await signInAs(cast.manager);
-        const res = await json(await jobsCreate(jsonRequest("/api/jobs", "POST", { ...body, phoneNumber: PHONES.client2 }) as NextRequest));
+        const res = await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, phoneNumber: PHONES.client2 }) as NextRequest));
+        expect(res.status).toBe(201);
         await signInAs(cast.client2);
         const list = await json(await jobsList(jsonRequest("/api/jobs", "GET") as NextRequest));
         expect(list.body.items.map((i: { id: string }) => i.id)).toContain(res.body.id);
