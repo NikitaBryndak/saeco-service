@@ -25,6 +25,7 @@ export default function Shell({ user, groups, showBell, children }: { user: { na
         <ToastProvider>
             <div className="app">
                 <aside className={`rail${drawer ? " open" : ""}`} aria-label="Навігація кабінету">
+                    <button type="button" className="ib rail-close" aria-label="Закрити навігацію" onClick={() => setOpen(false)}><X size={18} aria-hidden="true" /></button>
                     <Link href="/" className="brand" aria-label="Saeco Service — на сайт">
                         <Image src="/image/logo.png" alt="Saeco Service" fill sizes="200px" style={{ objectFit: "contain", objectPosition: "left" }} />
                     </Link>
