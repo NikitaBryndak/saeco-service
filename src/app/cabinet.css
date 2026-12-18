@@ -175,10 +175,19 @@
   @media (max-width: 860px) {
     .app { display: block; } .rail { position: fixed; left: 0; top: 0; bottom: 0; width: 290px; transform: translateX(-102%); transition: transform 260ms var(--ease); box-shadow: 20px 0 60px rgb(0 0 0 / .5); }
     .rail.open { transform: none; } .scrim { display: block; position: fixed; inset: 0; z-index: 45; background: rgb(0 0 0 / .55); opacity: 0; pointer-events: none; transition: opacity 200ms; } .scrim.open { opacity: 1; pointer-events: auto; }
-    .ib.burger { display: grid; } .top { padding: 0 16px; } .page { padding: 16px 14px 56px; gap: 16px; }
-    .ph .in { padding: 22px 20px; } .ph h1 { font-size: 24px; } h1 { font-size: 24px; } .g2, .g3, .frm { grid-template-columns: minmax(0, 1fr); } .frm .f2 { grid-column: auto; }
+    .ib.burger { display: grid; }
+    .top { padding: 0 12px; gap: 8px; background: var(--bg); backdrop-filter: none; }
+    .top .ib { flex: none; }
+    .crumbs { min-width: 0; }
+    .crumbs b { overflow-wrap: anywhere; line-height: 1.2; }
+    .page { padding: 16px 14px 56px; gap: 16px; }
+    .ph .pin { padding: 22px 20px; } .ph h1 { font-size: 24px; } h1 { font-size: 24px; } .g2, .g3, .frm { grid-template-columns: minmax(0, 1fr); } .frm .f2 { grid-column: auto; }
     .dl { grid-template-columns: 1fr; gap: 2px 0; } .dl dd { margin-bottom: 10px; } .kpi { padding: 14px 16px; } .kpi b { font-size: 24px; }
     .ph .acts { margin-left: 0; width: 100%; } .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; } .tabs::-webkit-scrollbar { display: none; }
-    .drawer { width: 100vw; border-left: 0; } .toasts { right: 12px; bottom: 12px; left: 12px; max-width: none; }
+    .rail { height: auto; width: min(290px, 100%); }
+    .drawer { width: 100%; border-left: 0; animation: none; }
+    .drawer > .body { min-height: 0; overscroll-behavior: contain; }
+    .drawer > footer { max-height: 35dvh; overflow-y: auto; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+    .toasts { right: 12px; bottom: 12px; left: 12px; max-width: none; }
   }
 }

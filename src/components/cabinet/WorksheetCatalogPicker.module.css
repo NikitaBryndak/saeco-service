@@ -264,7 +264,7 @@
 
 @media (max-width: 860px) {
     .workspace { grid-template-columns: minmax(0, 1fr); }
-    .selection { grid-row: 1; position: sticky; inset-block-start: 0; z-index: 1; }
+    .selection { grid-row: 1; position: relative; inset-block-start: auto; }
     .selectionList { max-block-size: 20dvh; }
 }
 
@@ -345,6 +345,7 @@
 .footer {
     position: sticky;
     inset-block-end: 0;
+    z-index: 2;
     padding-block: 10px max(10px, env(safe-area-inset-bottom));
     background: var(--s1);
     border-block-start: 1px solid var(--line2);

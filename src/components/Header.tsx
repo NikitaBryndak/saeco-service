@@ -35,7 +35,9 @@ export default function Header() {
     <>
       <header
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-          scrolled || isMenuOpen
+          isMenuOpen
+            ? "bg-background border-b border-line py-2"
+            : scrolled
             ? "bg-background/85 backdrop-blur-md border-b border-line py-2"
             : "bg-transparent py-4"
         }`}
@@ -110,10 +112,11 @@ export default function Header() {
         id="mobile-menu"
         inert={!isMenuOpen}
         aria-hidden={!isMenuOpen}
-        className={`fixed inset-0 z-40 flex flex-col items-center justify-center gap-8 bg-background/95 backdrop-blur-2xl transition-opacity duration-300 md:hidden ${
+        className={`fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-background px-4 pb-8 pt-24 md:hidden ${
           isMenuOpen ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       >
+        <nav className="flex flex-col items-center gap-6 text-center" aria-label="Мобільна навігація">
         {NAV.map((item) => (
           <a
             key={item.id}
@@ -126,11 +129,12 @@ export default function Header() {
         ))}
         <a
           href="tel:+380689070070"
-          className="mt-6 inline-flex items-center gap-3 rounded-full bg-accent px-10 py-4 text-lg font-bold uppercase tracking-wider text-white"
+          className="mt-2 inline-flex max-w-full items-center gap-3 rounded-full bg-accent px-6 py-3 text-lg font-bold uppercase tracking-wider text-white"
         >
           <Phone className="w-5 h-5" aria-hidden="true" />
           Подзвонити
         </a>
+        </nav>
       </div>
     </>
   );
