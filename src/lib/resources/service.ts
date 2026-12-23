@@ -7,8 +7,9 @@ import { normalizeBrand, normalizeSerial } from "@/lib/repair/flow";
 import { RepairError, requireClient, visibilityFilter } from "@/lib/repair/service";
 import { RentalContract, RentalMachine, ResourceCatalog, ResourceMovement } from "@/models/resource";
 import ServiceJob from "@/models/serviceJob";
-import type { catalogCreate, catalogPatch, checkoutInput, movementInput, rentalCreate, rentalPatch, returnInput } from "./schemas";
-import { MAX_STOCK, type CatalogItemView, type RentalAgreementView, type RentalItemView, type StockMovementView } from "./types";
+import { isServiceType, type catalogCreate, type catalogPatch, type checkoutInput, type movementInput, type rentalCreate, type rentalPatch, type returnInput } from "./schemas";
+import { consume, placesOf, totalOf } from "./stock";
+import { MAX_STOCK, PLACE_LABELS, type CatalogItemView, type JournalMovementView, type MovementKind, type RentalAgreementView, type RentalItemView, type StockMovementView } from "./types";
 
 const PAGE_SIZE = 25;
 const notFound = () => new RepairError(404, "not_found", "Позицію не знайдено.");
@@ -40,13 +41,17 @@ async function unique<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 function catalogView(item: Omit<CatalogItemView, "id"> & { _id: Types.ObjectId }): CatalogItemView {
-    const { _id, kind, name, code, price, active, version, quantity, category, minimumStock, reserved } = item;
-    return { id: String(_id), kind, name, code, price, active, version, ...(category ? { category } : {}), ...(kind === "part" ? { quantity, minimumStock: minimumStock ?? 0, ...(reserved ? { reserved } : {}) } : {}) };
+    const { _id, kind, name, code, price, active, version, quantity, category, brand, minimumStock, reserved, shop, workshop } = item;
+    return {
+        id: String(_id), kind, name, code, price, active, version, ...(category ? { category } : {}), ...(brand ? { brand } : {}),
+        ...(kind !== "work" ? { quantity, shop: shop ?? 0, workshop: workshop ?? 0 } : {}),
+        ...(kind === "part" ? { minimumStock: minimumStock ?? 0, ...(reserved ? { reserved } : {}) } : {}),
+    };
 }
 
 function movementView(row: Omit<StockMovementView, "id" | "createdAt"> & { _id: Types.ObjectId; createdAt: Date }): StockMovementView {
-    const { _id, kind, reference, balance, delta, unitCostKop, recordedBy, createdAt } = row;
-    return { id: String(_id), kind, reference, balance, delta, unitCostKop, recordedBy, createdAt: createdAt.toISOString() };
+    const { _id, kind, reference, balance, delta, unitCostKop, from, to, quantity, recordedBy, createdAt } = row;
+    return { id: String(_id), kind, reference, balance, delta, unitCostKop, from, to, quantity, recordedBy, createdAt: createdAt.toISOString() };
 }
 
 function rentalView(row: Omit<RentalItemView, "id" | "state" | "current"> & {
@@ -79,12 +84,16 @@ export async function listCatalog(includeArchived: boolean) {
 export async function createCatalogItem(input: z.output<typeof catalogCreate>) {
     await connectToDatabase();
     const code = input.code ?? `${input.kind.toUpperCase()}-${randomBytes(8).toString("hex").toUpperCase()}`;
-    return catalogView(await unique(() => ResourceCatalog.create({ ...input, code, ...(input.kind === "part" ? { quantity: 0 } : {}) })));
+    return catalogView(await unique(() => ResourceCatalog.create({ ...input, code, brand: input.brand && normalizeBrand(input.brand), ...(input.kind !== "work" ? { quantity: 0 } : {}) })));
 }
 
 export async function updateCatalogItem(id: string, { version, ...fields }: z.output<typeof catalogPatch>) {
     await connectToDatabase();
-    const item = await unique(() => ResourceCatalog.findOneAndUpdate({ _id: objectId(id), version, ...(fields.minimumStock !== undefined && { kind: "part" }) }, { $set: fields, $inc: { version: 1 } }, { new: true }).lean().exec());
+    if (fields.brand) fields.brand = normalizeBrand(fields.brand);
+    // A service keeps one of the fixed types and never has a brand.
+    const stockedOnly = fields.brand || (fields.category && !isServiceType(fields.category));
+    const kind = fields.minimumStock !== undefined ? "part" : stockedOnly ? { $ne: "work" as const } : undefined;
+    const item = await unique(() => ResourceCatalog.findOneAndUpdate({ _id: objectId(id), version, ...(kind && { kind }) }, { $set: fields, $inc: { version: 1 } }, { new: true }).lean().exec());
     if (!item) throw conflict();
     return catalogView(item);
 }
@@ -92,28 +101,61 @@ export async function updateCatalogItem(id: string, { version, ...fields }: z.ou
 export async function listMovements(id: string, before?: string) {
     await connectToDatabase();
     const itemId = objectId(id);
-    if (!(await ResourceCatalog.exists({ _id: itemId, kind: "part" }))) throw notFound();
+    if (!(await ResourceCatalog.exists({ _id: itemId, kind: { $ne: "work" } }))) throw notFound();
     return history(await ResourceMovement.find({ itemId, ...beforeSequence(before) }).sort({ sequence: -1 }).limit(PAGE_SIZE + 1).lean(), movementView);
+}
+
+/** Every item's movements of one kind, newest first. */
+export async function movementJournal(kind: MovementKind, page: number) {
+    await connectToDatabase();
+    const [rows, total] = await Promise.all([
+        ResourceMovement.aggregate<Parameters<typeof movementView>[0] & { item: { name: string; code: string }[] }>([
+            { $match: { kind } },
+            { $sort: { createdAt: -1, _id: -1 } },
+            { $skip: (page - 1) * PAGE_SIZE },
+            { $limit: PAGE_SIZE },
+            { $lookup: { from: ResourceCatalog.collection.name, localField: "itemId", foreignField: "_id", as: "item" } },
+        ]),
+        ResourceMovement.countDocuments({ kind }),
+    ]);
+    const items: JournalMovementView[] = rows.map((row) => ({ ...movementView(row), itemName: row.item[0]?.name ?? "—", itemCode: row.item[0]?.code ?? "" }));
+    return { items, total, limit: PAGE_SIZE };
 }
 
 export async function recordMovement(id: string, input: z.output<typeof movementInput>, actor: Actor) {
     const itemId = objectId(id);
-    const delta = input.kind === "issue" ? -input.quantity : input.quantity;
+    const short = (message: string) => new RepairError(409, "stock_range", message);
     return withTransaction(async (session) => {
-        const item = await ResourceCatalog.findOneAndUpdate({ _id: itemId, kind: "part", active: true, version: input.version,
-            ...(delta < 0 ? { $expr: { $gte: [{ $subtract: ["$quantity", { $ifNull: ["$reserved", 0] }] }, -delta] } } : { quantity: { $lte: MAX_STOCK - delta } }) },
-        { $inc: { quantity: delta, version: 1 } }, { session, new: true }).lean();
-        if (!item) {
-            const current = await ResourceCatalog.findOne({ _id: itemId, kind: "part" }).session(session).lean();
-            if (!current) throw notFound();
-            if (!current.active || current.version !== input.version) throw conflict();
-            throw new RepairError(409, "stock_range", delta < 0 ? "На складі недостатньо деталей." : "Рух перевищить максимальний залишок.");
-        }
-        if (input.kind !== "receive" && await ServiceJob.exists({ number: input.reference, "reservedParts.partId": id.toLowerCase() }).session(session)) {
+        const current = await ResourceCatalog.findOne({ _id: itemId, kind: { $ne: "work" } }).session(session).lean();
+        if (!current) throw notFound();
+        if (!current.active || current.version !== input.version) throw conflict();
+        const before = placesOf(current);
+        const reserved = current.reserved ?? 0;
+        let after = { ...before };
+        if (input.kind === "inventory") after[input.from] = input.quantity;
+        else if (input.kind === "issue") {
+            if (totalOf(before) - reserved < input.quantity) throw short("На складі недостатньо деталей.");
+            after = consume(before, input.quantity);
+        } else if (input.kind === "writeoff" || input.kind === "transfer") {
+            if (before[input.from] < input.quantity) throw short(`${PLACE_LABELS[input.from]}: є лише ${before[input.from]} шт.`);
+            after[input.from] -= input.quantity;
+            if (input.kind === "transfer") after[input.to] += input.quantity;
+        } else after.stock += input.quantity;
+        const balance = totalOf(after);
+        const delta = balance - totalOf(before);
+        if (balance > MAX_STOCK) throw short("Рух перевищить максимальний залишок.");
+        if (delta < 0 && balance < reserved) throw short(`${reserved} шт. зарезервовано для ремонтів. Залишок не може бути меншим.`);
+        const item = await ResourceCatalog.findOneAndUpdate({ _id: itemId, version: input.version },
+            { $set: { quantity: balance, shop: after.shop, workshop: after.workshop }, $inc: { version: 1 } }, { session, new: true }).lean();
+        if (!item) throw conflict();
+        if ((input.kind === "issue" || input.kind === "return") && await ServiceJob.exists({ number: input.reference, "reservedParts.partId": id.toLowerCase() }).session(session)) {
             throw new RepairError(409, "resource_conflict", "Деталь зарезервована для цього ремонту. Списання відбудеться після завершення ремонту.");
         }
-        const [movement] = await ResourceMovement.create([{ itemId, sequence: item.version, kind: input.kind, reference: input.reference, delta, balance: item.quantity,
-            unitCostKop: input.unitCostKop, recordedBy: employee(actor), createdAt: new Date() }], { session });
+        const [movement] = await ResourceMovement.create([{ itemId, sequence: item.version, kind: input.kind, reference: input.reference, delta, balance,
+            ...("from" in input ? { from: input.from, quantity: input.quantity } : {}),
+            ...(input.kind === "transfer" ? { to: input.to } : {}),
+            ...("unitCostKop" in input ? { unitCostKop: input.unitCostKop } : {}),
+            recordedBy: employee(actor), createdAt: new Date() }], { session });
         return { item: catalogView(item), movement: movementView(movement) };
     });
 }

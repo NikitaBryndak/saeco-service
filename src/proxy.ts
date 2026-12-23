@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
-import { findPageForPath, homePathFor } from "@/config/access";
+import { PAGE_GROUP_OF, findPageForPath, homePathFor } from "@/config/access";
 
 /**
  * Gate for the logged-in area (Next 16 "proxy", formerly middleware). It reads only the signed session token — no DB hit.
@@ -22,7 +22,8 @@ export async function proxy(req: NextRequest) {
     const page = findPageForPath(pathname);
     // Existing admin tokens may predate this route; the page rechecks the live session.
     const adminFinance = token.role === "admin" && (page?.slug === "bank-transfers" || page?.slug === "account-ledger");
-    const existingFinance = page?.slug === "cash-operations" && allowedPages.includes("books");
+    // Tokens issued before a finance page existed still carry "books"; the page and its API recheck the live role.
+    const existingFinance = !!page && PAGE_GROUP_OF[page.slug] === "finance" && allowedPages.includes("books");
     const existingDirector = page?.slug === "finance-analytics" && (token.role === "admin" || token.role === "director");
     const existingFront = (page?.slug === "clients" || page?.slug === "front-products") && allowedPages.includes("front-jobs");
     const existingParts = page?.slug === "recommended-orders" && allowedPages.includes("resources");

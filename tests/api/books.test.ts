@@ -101,7 +101,7 @@ describe("Books", () => {
         expect((await deduct({ category: "unknown", amountKop: 500 })).status).toBe(400);
         expect((await deduct({ category: "parts", amountKop: 0 })).status).toBe(400);
         expect((await deduct({ category: "parts", amountKop: 500 })).status).toBe(201);
-        expect(await (await cashGet(jsonRequest(path, "GET"))).json()).toEqual({ cashBalanceKop: -500 });
+        expect(await (await cashGet(jsonRequest(path, "GET"))).json()).toMatchObject({ cashBalanceKop: -500, total: 1 });
         expect((await queue("active")).cashBalanceKop).toBe(-500);
         expect(await BooksLedger.findOne().lean()).toMatchObject({ account: "cash", kind: "expense", category: "parts", note: "Запчастини", amountKop: 500 });
     });

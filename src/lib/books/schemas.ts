@@ -27,6 +27,7 @@ export const expenseCommand = z.object({
 });
 export type ExpenseCommand = z.output<typeof expenseCommand>;
 export const cashDeduction = expenseCommand.pick({ category: true, amountKop: true }).strict();
+export const cashIncome = z.strictObject({ amountKop: amount, note: z.string().trim().min(1, "Вкажіть, за що прийнято готівку.").max(500) });
 
 const page = z.coerce.number().int().min(1).max(100_000).default(1);
 export const queueQuery = z.object({ tab: z.enum([...BOOKS_QUEUES, "active", "transfers"]).default("contact"), q: z.string().trim().max(80).default(""), page });

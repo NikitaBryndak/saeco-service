@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { LIMITS } from "@/config/repair";
 import { normalizePhone } from "@/lib/phone";
-import { CATALOG_KINDS, MAX_STOCK, MOVEMENT_KINDS } from "@/lib/resources/types";
+import { CATALOG_KINDS, MAX_STOCK, SERVICE_TYPES, STOCK_PLACES } from "@/lib/resources/types";
 
 const text = (max: number, label: string) => z.string().trim().min(1, `${label}: заповніть поле.`).max(max, `${label}: не більше ${max} символів.`);
 const code = text(40, "Код").transform((s) => s.toUpperCase());
@@ -9,15 +9,27 @@ const money = z.number({ error: "Укажіть суму." }).int("Викори�
 const version = z.number().int().nonnegative();
 const id = z.string().regex(/^[0-9a-f]{24}$/i, "Некоректний ідентифікатор.");
 
-const catalogFields = z.strictObject({ name: text(LIMITS.lineLabel.max, "Назва"), code, price: money, minimumStock: z.number().int().min(0).max(MAX_STOCK).optional() });
-export const catalogCreate = catalogFields.extend({ kind: z.enum(CATALOG_KINDS), code: code.optional() }).refine((item) => item.kind === "part" || item.minimumStock === undefined, "Мінімальний залишок доступний лише для запчастин.");
+const optionalText = z.string().trim().max(60, "Не більше 60 символів.").optional();
+const catalogFields = z.strictObject({ name: text(LIMITS.lineLabel.max, "Назва"), code, price: money, minimumStock: z.number().int().min(0).max(MAX_STOCK).optional(), category: optionalText, brand: optionalText });
+export const isServiceType = (category: string) => (SERVICE_TYPES as readonly string[]).includes(category);
+export const catalogCreate = catalogFields.extend({ kind: z.enum(CATALOG_KINDS), code: code.optional() })
+    .refine((item) => item.kind === "part" || item.minimumStock === undefined, "Мінімальний залишок доступний лише для запчастин.")
+    .refine((item) => item.kind !== "work" || !item.category || isServiceType(item.category), "Оберіть тип послуги зі списку.")
+    .refine((item) => item.kind !== "work" || !item.brand, "ТМ вказують лише для запчастин і товарів.");
 export const catalogPatch = catalogFields.partial().extend({ active: z.boolean().optional(), version })
-    .refine(({ name, code, price, active, minimumStock }) => name !== undefined || code !== undefined || price !== undefined || active !== undefined || minimumStock !== undefined, "Укажіть, що потрібно змінити.");
-export const movementInput = z.strictObject({
-    kind: z.enum(MOVEMENT_KINDS), version,
-    quantity: z.number().int().min(1, "Укажіть кількість від 1 шт.").max(MAX_STOCK, "Кількість завелика."),
-    reference: text(160, "Підстава"), unitCostKop: money.optional(),
-});
+    .refine((fields) => Object.keys(fields).some((key) => key !== "version"), "Укажіть, що потрібно змінити.");
+
+const pieces = z.number().int().max(MAX_STOCK, "Кількість завелика.");
+const moved = pieces.min(1, "Укажіть кількість від 1 шт.");
+const place = z.enum(STOCK_PLACES, { error: "Оберіть місце зберігання." });
+const movement = { version, reference: text(160, "Підстава") };
+export const movementInput = z.discriminatedUnion("kind", [
+    z.strictObject({ ...movement, kind: z.enum(["receive", "issue", "return"]), quantity: moved, unitCostKop: money.optional() }),
+    z.strictObject({ ...movement, kind: z.literal("writeoff"), quantity: moved, from: place }),
+    z.strictObject({ ...movement, kind: z.literal("transfer"), quantity: moved, from: place, to: place })
+        .refine((input) => input.from !== input.to, "Оберіть різні місця для переміщення."),
+    z.strictObject({ ...movement, kind: z.literal("inventory"), quantity: pieces.min(0, "Кількість не може бути від’ємною."), from: place }),
+]);
 
 export const rentalCreate = z.strictObject({
     code, brand: text(60, "Бренд"), model: text(60, "Модель"), serial: text(60, "Серійний номер"),

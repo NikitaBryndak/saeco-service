@@ -1,5 +1,5 @@
 import { jsonResponse, parseBody } from "@/lib/api-validation";
-import { cashBalance } from "@/lib/books/queries";
+import { cashBook } from "@/lib/books/queries";
 import { cashDeduction } from "@/lib/books/schemas";
 import { recordExpense } from "@/lib/books/service";
 import { EXPENSE_LABELS } from "@/lib/books/types";
@@ -10,7 +10,10 @@ async function handle(req: Request) {
     try {
         const access = await requireAccess(req, { scopes: ["cash-operations"], area: "jobs", adminBypass: true });
         if (!access.ok) return access.response;
-        if (req.method === "GET") return jsonResponse({ cashBalanceKop: await cashBalance() });
+        if (req.method === "GET") {
+            const page = Number(new URL(req.url).searchParams.get("page") ?? 1);
+            return jsonResponse(await cashBook(Number.isSafeInteger(page) && page > 0 ? page : 1));
+        }
         const body = await parseBody(req, cashDeduction);
         if (!body.ok) return body.response;
         await recordExpense({ ...body.data, account: "cash", note: EXPENSE_LABELS[body.data.category] }, access.actor);

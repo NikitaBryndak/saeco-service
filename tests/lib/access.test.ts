@@ -31,8 +31,8 @@ describe("system role permissions (regression pin of the permission design)", ()
         manager: ["clients", "front-jobs", "front-products"],
         master: ["workshop-queue"],
         director: ["clients", "front-jobs", "front-products", "director-ops", "director-review", "resources", "recommended-orders", "finance-analytics"],
-        accountant: ["books", "cash-operations"],
-        admin: ["my-orders", "clients", "front-jobs", "front-products", "workshop-queue", "director-review", "resources", "recommended-orders", "finance-analytics", "books", "cash-operations", "users", "audit-log", "bank-transfers", "account-ledger"],
+        accountant: ["books", "cash-operations", "services", "spare-parts", "warehouse", "debtors", "tenants", "movements"],
+        admin: ["my-orders", "clients", "front-jobs", "front-products", "workshop-queue", "director-review", "resources", "recommended-orders", "finance-analytics", "books", "cash-operations", "services", "spare-parts", "warehouse", "debtors", "tenants", "movements", "users", "audit-log", "bank-transfers", "account-ledger"],
     };
     for (const [slug, pages] of Object.entries(expected)) {
         it(`${slug} gets exactly ${pages.join(", ")}`, () => {

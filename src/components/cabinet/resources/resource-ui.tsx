@@ -2,18 +2,21 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import { api, type ApiResult } from "@/lib/client-api";
+import { PLACE_LABELS, type StockMovementView } from "@/lib/resources/types";
 import { useToast } from "@/components/cabinet/Toasts";
 import { Skeleton } from "@/components/cabinet/ui";
 import styles from "./Resources.module.css";
 
 export const formText = (f: FormData, key: string) => String(f.get(key) ?? "");
+/** "Склад → Майстерня" for a transfer, the place alone for a write-off or a count. */
+export const movementPlaces = ({ from, to }: Pick<StockMovementView, "from" | "to">) => [from, to].flatMap((place) => place ? [PLACE_LABELS[place]] : []).join(" → ");
 export const focusHeading = (heading: HTMLHeadingElement | null) => heading?.focus();
 
 export function useResourceMutation() {
     const toast = useToast();
     const live = useRef(false);
     const [busy, setBusy] = useState(false);
-    async function write(url: string, method: "POST" | "PATCH", body: unknown, success: string) {
+    async function write(url: string, method: "POST" | "PATCH" | "DELETE", body: unknown, success: string) {
         if (live.current) return false;
         live.current = true;
         setBusy(true);
@@ -30,15 +33,16 @@ export function useResourceMutation() {
     return { write, busy };
 }
 
-export function Field({ label, name, value, max, type = "text", min, step, required = true, long = false }: {
+export function Field({ label, name, value, max, type = "text", min, step, required = true, long = false, suggestions }: {
     label: string; name: string; value?: string | number; max?: number; type?: string;
-    min?: string | number; step?: string; required?: boolean; long?: boolean;
+    min?: string | number; step?: string; required?: boolean; long?: boolean; suggestions?: readonly string[];
 }) {
     const id = useId();
     return <div className={`fld${long ? " f2" : ""}`}>
         <label htmlFor={id}>{label}</label>
         {long ? <textarea id={id} name={name} defaultValue={value} className="in" rows={2} maxLength={max} required={required} /> :
-            <input id={id} name={name} type={type} defaultValue={value} className="in" min={min} max={type === "number" ? max : undefined} step={step} maxLength={type === "number" ? undefined : max} required={required} />}
+            <input id={id} name={name} type={type} defaultValue={value} className="in" min={min} max={type === "number" ? max : undefined} step={step} maxLength={type === "number" ? undefined : max} required={required} list={suggestions && `${id}-list`} />}
+        {suggestions && <datalist id={`${id}-list`}>{suggestions.map((option) => <option key={option} value={option} />)}</datalist>}
     </div>;
 }
 

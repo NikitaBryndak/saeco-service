@@ -65,6 +65,12 @@ export const ACCESS_GROUPS: AccessGroup[] = [
         pages: [
             { slug: "books", label: "Розрахунки та облік", paths: ["/dashboard/books"] },
             { slug: "cash-operations", label: "Касові операції", paths: ["/dashboard/cash"] },
+            { slug: "services", label: "Послуги", paths: ["/dashboard/services"] },
+            { slug: "spare-parts", label: "Запчастини", paths: ["/dashboard/spare-parts"] },
+            { slug: "warehouse", label: "Складські товари", paths: ["/dashboard/warehouse"] },
+            { slug: "debtors", label: "Дебітори", paths: ["/dashboard/debtors"] },
+            { slug: "tenants", label: "Орендарі", paths: ["/dashboard/tenants"] },
+            { slug: "movements", label: "Рухи", paths: ["/dashboard/movements"] },
         ],
     },
     {

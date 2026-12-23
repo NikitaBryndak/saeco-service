@@ -67,6 +67,10 @@ Known limits: kanban loads at most 100 open jobs; a master can only attach photo
 - Accountants log contact, appointments, cash and pending transfers. An administrator verifies bank receipts and confirms physical handover. Only then does the repair move to the archive. Reports separate cash and bank, record expenses and show repair totals.
 - Ready SMS is explicit, with manual calling available. Local SMS uses the existing mock transport unless provider credentials are configured. The status shows operator submission, not delivery.
 - «Рекомендовано до замовлення» is its own menu page with the same need and replenishment lines as the parts ordering list, without the order history.
+- The «Фінанси» menu block (accountant, admin): «Касові операції» (cash register with its full journal, manual cash income, expenses, collections), «Розрахунки та облік», «Послуги» (price list by type: repair, replacement, rental, other), «Запчастини» (grouped by coffee machine brand), «Складські товари» (goods and parts by category), «Дебітори», «Орендарі» and «Рухи».
+- Stock is one catalog shared with the resources workspace. Each item has a total and the pieces standing in the shop and the workshop; the warehouse holds the rest. Receipts go to the warehouse; transfers, write-offs and inventory counts name the place. Repairs use up workshop pieces first.
+- Tenants are charged one or more sums every month. Changing a sum or ending a lease applies from a chosen month and never rewrites earlier ones. Payments go to the cash register, or to the bank when an administrator records them. The office list is loaded with `npx tsx --env-file=.env.local scripts/seed-tenants.mts <database>`.
+- Debtors are ready repairs not yet paid for and rent left unpaid for past months. A repaired appliance is still not handed over before payment.
 - The resources workspace tracks part movements and loaner checkout/return. Repair suggestions use reviewed completed work and do not modify the worksheet or inventory.
 
 ## Not built yet
@@ -74,7 +78,7 @@ Known limits: kanban loads at most 100 open jobs; a master can only attach photo
 | Item | Why / when |
 |---|---|
 | Invoices and master payouts | Not part of checkout and ledger |
-| Sales | Outside the repair workflow |
+| Sales and deferred product orders | Outside the repair workflow; «Дебітори» marks deferred orders as work in progress |
 | Products (Магазин → Продукція) | Menu item and a "work in progress" page only |
 | Telegram bot and cards | Not started |
 | Documents (intake receipt, act, warranty card) | Not started; photos are done (see above) |

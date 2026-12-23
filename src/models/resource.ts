@@ -1,5 +1,5 @@
 import mongoose, { Schema } from "mongoose";
-import { CATALOG_KINDS, MAX_STOCK, MOVEMENT_KINDS } from "@/lib/resources/types";
+import { CATALOG_KINDS, MAX_STOCK, MOVEMENT_KINDS, STOCK_PLACES } from "@/lib/resources/types";
 import type { CatalogItemView, RentalAgreementView, RentalItemView, StockMovementView } from "@/lib/resources/types";
 
 type CatalogItem = Omit<CatalogItemView, "id">;
@@ -13,7 +13,10 @@ const catalogSchema = new Schema<CatalogItem>({
     quantity: { type: Number, min: 0, max: MAX_STOCK },
     minimumStock: { type: Number, min: 0, max: MAX_STOCK },
     reserved: { type: Number, min: 0, max: MAX_STOCK },
+    shop: { type: Number, min: 0, max: MAX_STOCK },
+    workshop: { type: Number, min: 0, max: MAX_STOCK },
     category: { type: String, trim: true },
+    brand: { type: String, trim: true },
 }, { timestamps: true });
 catalogSchema.index({ code: 1 }, { unique: true });
 catalogSchema.index({ active: 1, kind: 1, name: 1 });
@@ -31,10 +34,14 @@ const movementSchema = new Schema<StockMovement>({
     delta: { type: Number, required: true },
     balance: { type: Number, required: true, min: 0, max: MAX_STOCK },
     unitCostKop: { type: Number, min: 0 },
+    from: { type: String, enum: STOCK_PLACES },
+    to: { type: String, enum: STOCK_PLACES },
+    quantity: { type: Number, min: 0, max: MAX_STOCK },
     recordedBy: { type: String, required: true },
     createdAt: { type: Date, required: true },
 });
 movementSchema.index({ itemId: 1, sequence: -1 }, { unique: true });
+movementSchema.index({ kind: 1, createdAt: -1, _id: -1 });
 
 interface RentalItem extends Omit<RentalItemView, "id" | "state" | "current"> {
     needsInspection: boolean;

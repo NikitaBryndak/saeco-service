@@ -5,15 +5,15 @@ import { LayoutGrid, Plus, X } from "lucide-react";
 import { LIMITS } from "@/config/repair";
 import { api } from "@/lib/client-api";
 import { actionSchema } from "@/lib/repair/schemas";
-import type { CatalogItemView, CatalogKind } from "@/lib/resources/types";
+import type { RepairLineKind } from "@/lib/resources/types";
 import { formatKop, percentOfKop, uahToKop } from "@/shared/money";
 import type { Detail } from "@/components/cabinet/types";
 import { RepairSuggestions } from "@/components/cabinet/RepairSuggestions";
 import { useToast } from "@/components/cabinet/Toasts";
-import WorksheetCatalogPicker from "./WorksheetCatalogPicker";
+import WorksheetCatalogPicker, { type RepairItem } from "./WorksheetCatalogPicker";
 import styles from "./WorksheetCatalogPicker.module.css";
 
-type Row = { key: number; kind: CatalogKind; title: string; qty: string; price: string; catalogId?: string };
+type Row = { key: number; kind: RepairLineKind; title: string; qty: string; price: string; catalogId?: string };
 
 function enteredQuantity(value: string) {
     const qty = Number(value);
@@ -57,7 +57,7 @@ export default function RepairWriteupForm({ job, review, onClose, onDone }: { jo
         setConsent("");
     }
 
-    function addCatalog(item: CatalogItemView) {
+    function addCatalog(item: RepairItem) {
         const key = nextKey.current++;
         setRows((current) => {
             const existing = current.find((row) => row.catalogId === item.id);
@@ -137,7 +137,7 @@ export default function RepairWriteupForm({ job, review, onClose, onDone }: { jo
                         <fieldset key={row.key} className="col" style={{ border: 0, borderTop: "1px solid var(--line)", padding: "8px 0 0", margin: 0, minWidth: 0, gap: 8 }}>
                             <legend className="mute">Позиція {index + 1}</legend>
                             <div className="row wrapf" style={{ gap: 8 }}>
-                                <label className="fld">Тип<select className="in s" value={row.kind} onChange={(event) => update(row.key, { kind: event.target.value as CatalogKind, catalogId: undefined })}><option value="work">Робота</option><option value="part">Запчастина</option></select></label>
+                                <label className="fld">Тип<select className="in s" value={row.kind} onChange={(event) => update(row.key, { kind: event.target.value as RepairLineKind, catalogId: undefined })}><option value="work">Робота</option><option value="part">Запчастина</option></select></label>
                                 <label className="fld" style={{ flex: "1 1 11rem", minWidth: 0 }}>Назва<input data-focus-line={row.key === manualKey ? "" : undefined} className="in s" required maxLength={LIMITS.lineLabel.max} value={row.title} onChange={(event) => update(row.key, { title: event.target.value, catalogId: undefined })} /></label>
                             </div>
                             <div className="row wrapf" style={{ gap: 8, alignItems: "end" }}>

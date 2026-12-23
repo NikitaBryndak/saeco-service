@@ -18,6 +18,7 @@
 .filterBar input[type="search"] { flex: 1 1 220px; width: auto; min-width: 0; }
 .filterBar select:global(.in) { width: auto; max-width: 100%; }
 .catalog, .machineCard, .inspector { background: var(--s1); border: 1px solid var(--line2); border-radius: 12px; min-width: 0; }
+.groupTitle { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 15px; border-bottom: 1px solid var(--line2); }
 .catalogRow { display: grid; grid-template-columns: minmax(0, 1fr) 90px 100px auto; align-items: center; gap: 6px 12px; padding: 6px 12px; }
 .catalogRow[data-kind="work"] { grid-template-columns: minmax(0, 1fr) 100px auto; }
 .actions { flex-wrap: nowrap; gap: 2px; justify-content: flex-end; }

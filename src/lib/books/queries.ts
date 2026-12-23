@@ -8,7 +8,7 @@ import BooksLedger from "@/models/booksLedger";
 import ServiceJob from "@/models/serviceJob";
 import { reportBounds, reportDays } from "./dates";
 import { BOOKS_JOB_FIELDS, BOOKS_STATES, FINAL_AMOUNT, capabilities, checkBooks, presentJob, type BooksJobDoc } from "./service";
-import type { BooksAccount, BooksQueue, BooksReport, BooksSummary, ExpenseCategory, LedgerRow } from "./types";
+import { isOutflow, type BooksAccount, type BooksQueue, type BooksReport, type BooksSummary, type CashBook, type ExpenseCategory, type LedgerRow } from "./types";
 
 const PAGE_LIMIT = 25;
 const cases: PipelineStage.FacetPipelineStage[] = [
@@ -25,6 +25,18 @@ export async function cashBalance(session?: ClientSession) {
 }
 
 const pendingBank = { "books.payment.method": "bank", "books.payment.confirmedAt": null };
+const ledgerRow = { _id: 0, id: { $toString: "$_id" }, kind: 1, account: 1, amountKop: 1, category: 1, note: 1, reference: 1, by: 1, at: 1, jobNumber: 1 } as const;
+
+/** The office cash register: its balance and every cash movement, newest first. */
+export async function cashBook(page: number): Promise<CashBook> {
+    await connectToDatabase();
+    const [cashBalanceKop, entries, total] = await Promise.all([
+        cashBalance(),
+        BooksLedger.aggregate<LedgerRow>([{ $match: { account: "cash" } }, { $sort: { at: -1, _id: -1 } }, { $skip: (page - 1) * PAGE_LIMIT }, { $limit: PAGE_LIMIT }, { $project: ledgerRow }]),
+        BooksLedger.countDocuments({ account: "cash" }),
+    ]);
+    return { cashBalanceKop, entries, total, limit: PAGE_LIMIT };
+}
 
 export async function booksQueue(actor: Actor, query: { tab: BooksQueue | "active" | "transfers"; q: string; page: number }): Promise<BooksSummary> {
     checkBooks(actor);
@@ -94,9 +106,7 @@ export async function booksReport(actor: Actor, query: { from?: string; to?: str
             { $facet: {
                 period: [{ $match: { at: period } }, sumLedger],
                 balance: [sumLedger],
-                entries: [{ $match: query.summaryOnly ? { _id: null } : journalFilter }, { $skip: (query.page - 1) * PAGE_LIMIT }, { $limit: PAGE_LIMIT }, { $project: {
-                    _id: 0, id: { $toString: "$_id" }, kind: 1, account: 1, amountKop: 1, category: 1, note: 1, reference: 1, by: 1, at: 1, jobNumber: 1,
-                } }],
+                entries: [{ $match: query.summaryOnly ? { _id: null } : journalFilter }, { $skip: (query.page - 1) * PAGE_LIMIT }, { $limit: PAGE_LIMIT }, { $project: ledgerRow }],
                 count: [{ $match: journalFilter }, { $count: "total" }],
             } },
         ]).session(session);
@@ -119,13 +129,16 @@ export async function booksReport(actor: Actor, query: { from?: string; to?: str
     const emptyAccount = () => ({ revenueKop: 0, expenseKop: 0, balanceKop: 0, collectedInKop: 0, collectedOutKop: 0 });
     const accounts = { cash: emptyAccount(), bank: emptyAccount(), withdrawal: emptyAccount() };
     const categories = { parts: 0, payroll: 0, tax: 0, other: 0 };
-    let revenueKop = 0, expenseKop = 0, paid = 0;
+    let revenueKop = 0, expenseKop = 0, repairKop = 0, paid = 0;
     for (const row of ledger.period) {
         const { account, kind, category } = row._id;
-        if (kind === "payment") {
+        if (kind === "payment" || kind === "rent" || kind === "income") {
             accounts[account].revenueKop += row.amountKop;
             revenueKop += row.amountKop;
-            paid += row.count;
+            if (kind === "payment") {
+                repairKop += row.amountKop;
+                paid += row.count;
+            }
         } else if (kind === "collection_in") {
             accounts[account].collectedInKop += row.amountKop;
         } else if (kind === "collection_out") {
@@ -136,11 +149,11 @@ export async function booksReport(actor: Actor, query: { from?: string; to?: str
             if (category) categories[category] += row.amountKop;
         }
     }
-    for (const row of ledger.balance) accounts[row._id.account].balanceKop += (row._id.kind === "payment" || row._id.kind === "collection_in") ? row.amountKop : -row.amountKop;
+    for (const row of ledger.balance) accounts[row._id.account].balanceKop += isOutflow(row._id.kind) ? -row.amountKop : row.amountKop;
     return {
         ...days, accounts, categories, revenueKop, expenseKop, paid, pendingBankKop: pending?.amountKop ?? 0,
         received: jobs.received[0]?.count ?? 0, inWork: jobs.inWork[0]?.count ?? 0, completed: jobs.completed[0]?.count ?? 0,
         completedKop: jobs.completed[0]?.amountKop ?? 0, issued: jobs.issued[0]?.count ?? 0,
-        averageCheckKop: paid ? Math.round(revenueKop / paid) : null, entries: ledger.entries, total: ledger.count[0]?.total ?? 0, limit: PAGE_LIMIT,
+        averageCheckKop: paid ? Math.round(repairKop / paid) : null, entries: ledger.entries, total: ledger.count[0]?.total ?? 0, limit: PAGE_LIMIT,
     };
 }

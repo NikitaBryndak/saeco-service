@@ -3,7 +3,9 @@ import { requireAccess, type Actor } from "@/lib/guards";
 import { handleError } from "@/lib/repair/http";
 
 export const RESOURCE_SCOPES = ["resources"];
-export const CATALOG_READ_SCOPES = ["resources", "workshop-queue", "front-jobs", "director-review"];
+/** Pages that manage the shared catalog and its stock. */
+export const CATALOG_SCOPES = ["resources", "services", "spare-parts", "warehouse", "movements"];
+export const CATALOG_READ_SCOPES = [...CATALOG_SCOPES, "workshop-queue", "front-jobs", "director-review"];
 export const SUGGESTION_SCOPES = ["front-jobs", "workshop-queue", "director-review"];
 export type ResourceParams = { params: Promise<{ id: string }> };
 

@@ -200,6 +200,12 @@ export async function updateBooksJob(id: string, input: JobCommand, actor: Actor
     }
 }
 
+export async function recordCashIncome(input: { amountKop: number; note: string }, actor: Actor, now = new Date()) {
+    await connectToDatabase();
+    const entry = await BooksLedger.create({ ...input, kind: "income", account: "cash", by: actor.name || actor.phone, byPhone: actor.phone, at: now });
+    await logAudit({ action: "books.income", entityType: "system", entityId: entry._id.toString(), userId: actor.phone, userName: actor.name, userPhone: actor.phone, details: input });
+}
+
 export async function recordExpense(input: ExpenseCommand, actor: Actor, now = new Date()) {
     if (input.account !== "cash" || !actor.scopes.includes("cash-operations")) checkBooks(actor);
     await connectToDatabase();

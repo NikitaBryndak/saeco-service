@@ -23,6 +23,6 @@ export function ResourcesPage() {
                 <Icon size={20} aria-hidden="true" /><span><strong>{label}</strong><small>{detail}</small></span>
             </button>)}
         </nav>
-        {view === "rentals" ? <RentalPanel /> : view === "orders" ? <PartOrdersPanel /> : <CatalogPanel key={view} kind={view} />}
+        {view === "rentals" ? <RentalPanel /> : view === "orders" ? <PartOrdersPanel /> : <CatalogPanel key={view} kinds={[view]} />}
     </div>;
 }

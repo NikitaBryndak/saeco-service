@@ -3,7 +3,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
 import { LIMITS } from "@/config/repair";
-import { CATALOG_KIND_LABELS, type CatalogItemView, type CatalogKind } from "@/lib/resources/types";
+import { CATALOG_KIND_LABELS, type CatalogItemView, type RepairLineKind } from "@/lib/resources/types";
 import { useApi } from "@/lib/use-api";
 import { formatKop } from "@/shared/money";
 import styles from "./WorksheetCatalogPicker.module.css";
@@ -11,15 +11,17 @@ import styles from "./WorksheetCatalogPicker.module.css";
 const PAGE_SIZE = 24;
 const filters = [["all", "Усі"], ["work", "Роботи"], ["part", "Запчастини"]] as const;
 
+export type RepairItem = CatalogItemView & { kind: RepairLineKind };
+
 type Props = {
     jobNumber: string;
     clientName?: string;
     clientPhone?: string;
     quantities: ReadonlyMap<string, number>;
-    selectedLines: readonly { key: number; title: string; kind: CatalogKind; qty: number; unitPriceKop: number | null; catalogId?: string }[];
+    selectedLines: readonly { key: number; title: string; kind: RepairLineKind; qty: number; unitPriceKop: number | null; catalogId?: string }[];
     totalKop: number | null;
     unitCount: number;
-    onAdd: (item: CatalogItemView) => void;
+    onAdd: (item: RepairItem) => void;
     onManual: () => void;
     onClose: () => void;
     onSubmit: () => void;
@@ -34,13 +36,13 @@ export default function WorksheetCatalogPicker({ jobNumber, clientName, clientPh
     const dialogRef = useRef<HTMLDialogElement>(null);
     const titleRef = useRef<HTMLHeadingElement>(null);
     const [search, setSearch] = useState("");
-    const [kind, setKind] = useState<CatalogKind | "all">("all");
+    const [kind, setKind] = useState<RepairLineKind | "all">("all");
     const [page, setPage] = useState(0);
     const [category, setCategory] = useState("");
     const { result, reload } = useApi<{ items: CatalogItemView[] }>("/api/resources/catalog");
     const term = search.trim().toLocaleLowerCase("uk-UA");
     const stockById = useMemo(() => new Map(result?.ok ? result.data.items.filter((item) => item.kind === "part").map((item) => [item.id, (item.quantity ?? 0) - (item.reserved ?? 0)]) : []), [result]);
-    const items = useMemo(() => result?.ok ? result.data.items.filter((item) => kind === "all" || item.kind === kind) : [], [kind, result]);
+    const items = useMemo(() => result?.ok ? result.data.items.filter((item): item is RepairItem => item.kind !== "goods" && (kind === "all" || item.kind === kind)) : [], [kind, result]);
     const categories = [...new Set(items.flatMap((item) => item.category ? [item.category] : []))].sort((a, b) => a.localeCompare(b, "uk"));
     const matches = items.filter((item) => (!category || item.category === category) && (!term || `${item.name} ${item.code} ${item.category ?? ""}`.toLocaleLowerCase("uk-UA").includes(term)));
     const pageCount = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));

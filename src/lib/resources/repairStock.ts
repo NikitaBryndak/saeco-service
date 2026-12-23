@@ -1,6 +1,7 @@
 import { Types, isObjectIdOrHexString, type ClientSession } from "mongoose";
 import { ResourceCatalog, ResourceMovement } from "@/models/resource";
 import type { IServiceJob } from "@/models/serviceJob";
+import { consume as takePieces, placesOf, totalOf } from "./stock";
 
 export type ReservedPart = { partId: string; quantity: number };
 
@@ -37,8 +38,12 @@ export async function reserveRepairParts(job: Pick<IServiceJob, "repairWriteup" 
 
 export async function settleRepairParts(parts: readonly ReservedPart[], reference: string, recordedBy: string, at: Date, consume: boolean, session: ClientSession) {
     for (const { partId, quantity } of parts) {
-        const item = await ResourceCatalog.findOneAndUpdate({ _id: partId, reserved: { $gte: quantity } },
-            { $inc: { reserved: -quantity, version: 1, ...(consume ? { quantity: -quantity } : {}) } }, { session, new: true }).lean();
+        const held = await ResourceCatalog.findOne({ _id: partId, reserved: { $gte: quantity } }).session(session).lean();
+        if (!held) throw new Error("Repair stock reservation is inconsistent");
+        const places = consume ? takePieces(placesOf(held), quantity) : null;
+        const item = await ResourceCatalog.findOneAndUpdate({ _id: partId, version: held.version },
+            { $inc: { reserved: -quantity, version: 1 }, ...(places ? { $set: { quantity: totalOf(places), shop: places.shop, workshop: places.workshop } } : {}) },
+            { session, new: true }).lean();
         if (!item) throw new Error("Repair stock reservation is inconsistent");
         if (consume) await ResourceMovement.create([{ itemId: item._id, sequence: item.version, kind: "issue", reference,
             delta: -quantity, balance: item.quantity, recordedBy, createdAt: at }], { session });

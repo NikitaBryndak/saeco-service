@@ -1,4 +1,4 @@
-import { ClipboardList, ClipboardCheck, Coffee, Contact, LayoutDashboard, Package, ShoppingCart, Wallet, Wrench, Users, ScrollText, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, Boxes, ClipboardList, ClipboardCheck, Cog, Coffee, Contact, HandCoins, KeyRound, LayoutDashboard, Package, ShoppingCart, Wallet, Wrench, Users, ScrollText, type LucideIcon } from "lucide-react";
 import { ACCESS_GROUPS } from "@/config/access";
 import { SYSTEM_ROLE_SEEDS } from "@/config/access";
 
@@ -13,6 +13,12 @@ export const PAGE_ICONS: Record<string, LucideIcon> = {
     "recommended-orders": ShoppingCart,
     books: Wallet,
     "cash-operations": Wallet,
+    services: Wrench,
+    "spare-parts": Cog,
+    warehouse: Boxes,
+    debtors: HandCoins,
+    tenants: KeyRound,
+    movements: ArrowLeftRight,
     users: Users,
     "audit-log": ScrollText,
     "bank-transfers": Wallet,

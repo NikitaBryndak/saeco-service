@@ -1,9 +1,16 @@
-export const CATALOG_KINDS = ["part", "work"] as const;
+export const CATALOG_KINDS = ["part", "work", "goods"] as const;
 export type CatalogKind = (typeof CATALOG_KINDS)[number];
-export const CATALOG_KIND_LABELS: Record<CatalogKind, string> = { part: "Запчастина", work: "Робота" };
-export const MOVEMENT_KINDS = ["receive", "issue", "return"] as const;
+/** Goods are stocked and sold, never written into a repair worksheet. */
+export type RepairLineKind = Exclude<CatalogKind, "goods">;
+export const CATALOG_KIND_LABELS: Record<CatalogKind, string> = { part: "Запчастина", work: "Робота", goods: "Товар" };
+/** How the service price list is divided; stored as the category of a "work" item. */
+export const SERVICE_TYPES = ["Ремонт", "Заміна", "Оренда", "Інші"] as const;
+export const STOCK_PLACES = ["stock", "shop", "workshop"] as const;
+export type StockPlace = (typeof STOCK_PLACES)[number];
+export const PLACE_LABELS: Record<StockPlace, string> = { stock: "Склад", shop: "Магазин", workshop: "Майстерня" };
+export const MOVEMENT_KINDS = ["receive", "issue", "return", "transfer", "writeoff", "inventory"] as const;
 export type MovementKind = (typeof MOVEMENT_KINDS)[number];
-export const MOVEMENT_LABELS: Record<MovementKind, string> = { receive: "Надходження", issue: "Витрата", return: "Повернення" };
+export const MOVEMENT_LABELS: Record<MovementKind, string> = { receive: "Надходження", issue: "Витрата", return: "Повернення", transfer: "Переміщення", writeoff: "Списання", inventory: "Інвентаризація" };
 export const RENTAL_STATUS_LABELS = { available: "Доступний", rented: "Видано", inspection: "На технічному огляді" } as const;
 export type RentalState = keyof typeof RENTAL_STATUS_LABELS;
 export const MAX_STOCK = 1_000_000;
@@ -39,7 +46,12 @@ export interface CatalogItemView {
     active: boolean;
     version: number;
     quantity?: number;
+    /** Pieces standing in the shop and the workshop; the rest of `quantity` is in the warehouse. */
+    shop?: number;
+    workshop?: number;
     category?: string;
+    /** Coffee machine brand a part or a product belongs to. */
+    brand?: string;
 }
 
 export interface StockMovementView {
@@ -49,9 +61,16 @@ export interface StockMovementView {
     delta: number;
     balance: number;
     unitCostKop?: number;
+    /** Set for write-offs, transfers and inventory counts. */
+    from?: StockPlace;
+    to?: StockPlace;
+    /** Pieces moved by a transfer, or counted by an inventory. */
+    quantity?: number;
     recordedBy: string;
     createdAt: string;
 }
+
+export type JournalMovementView = StockMovementView & { itemName: string; itemCode: string };
 
 export interface RentalItemView {
     id: string;

@@ -13,6 +13,34 @@ export const EXPENSE_CATEGORIES = ["parts", "payroll", "tax", "other"] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 export const EXPENSE_LABELS: Record<ExpenseCategory, string> = { parts: "Запчастини", payroll: "Зарплати", tax: "Податки", other: "Інші витрати" };
 
+export const LEDGER_KINDS = ["payment", "rent", "income", "expense", "collection_out", "collection_in"] as const;
+export type LedgerKind = (typeof LEDGER_KINDS)[number];
+/** Money leaving an account; every other kind brings it in. */
+export const isOutflow = (kind: LedgerKind) => kind === "expense" || kind === "collection_out";
+
+export function ledgerTitle({ kind, jobNumber, category }: Pick<LedgerRow, "kind" | "jobNumber" | "category">): string {
+    switch (kind) {
+        case "payment": return `Оплата · ${jobNumber}`;
+        case "rent": return "Оплата оренди";
+        case "income": return "Надходження в касу";
+        case "collection_in": return "Інкасація · з GR";
+        case "collection_out": return "Інкасація · до VK";
+        case "expense": return category ? EXPENSE_LABELS[category] : "Витрата";
+    }
+}
+
+export interface Debtors {
+    repairs: BooksJob[];
+    rent: { id: string; name: string; months: { month: string; amountKop: number }[]; amountKop: number }[];
+}
+
+export interface CashBook {
+    cashBalanceKop: number;
+    entries: LedgerRow[];
+    total: number;
+    limit: number;
+}
+
 export const CONTACT_OUTCOMES = ["reached", "no_answer", "call_back"] as const;
 export type ContactOutcome = (typeof CONTACT_OUTCOMES)[number];
 export const CONTACT_LABELS: Record<ContactOutcome, string> = { reached: "Домовилися", no_answer: "Не відповіли", call_back: "Передзвонити" };
@@ -57,7 +85,7 @@ export interface BooksSummary {
 
 export interface LedgerRow {
     id: string;
-    kind: "payment" | "expense" | "collection_out" | "collection_in";
+    kind: LedgerKind;
     account: BooksAccount;
     amountKop: number;
     category?: ExpenseCategory;

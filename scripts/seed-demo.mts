@@ -45,11 +45,11 @@ const demoCategories: Record<string, string> = {
     "PART-ORING": "Ущільнення", "PART-PUMP": "Гідросистема", "PART-MILL": "Кавомолка",
     "PART-VALVE": "Гідросистема", "PART-FLOW": "Гідросистема", "PART-THERMO": "Нагрівання",
     "PART-HOSE": "Гідросистема", "PART-MILK": "Молочна система", "PART-SEAL": "Ущільнення",
-    "WORK-DESCALE": "Обслуговування", "WORK-BREW": "Обслуговування", "WORK-MILL": "Обслуговування",
-    "WORK-MILK": "Обслуговування", "WORK-PUMP": "Заміна вузлів", "WORK-VALVE": "Заміна вузлів",
-    "WORK-SEAL": "Заміна вузлів", "WORK-LEAK": "Діагностика", "WORK-THERMO": "Заміна вузлів",
+    "WORK-DESCALE": "Ремонт", "WORK-BREW": "Ремонт", "WORK-MILL": "Ремонт",
+    "WORK-MILK": "Ремонт", "WORK-PUMP": "Заміна", "WORK-VALVE": "Заміна",
+    "WORK-SEAL": "Заміна", "WORK-LEAK": "Інші", "WORK-THERMO": "Заміна",
     "PART-NTC": "Нагрівання", "PART-COUPLER": "Молочна система", "PART-POWER": "Електрика",
-    "WORK-POWER": "Діагностика", "WORK-FLOW": "Заміна вузлів", "WORK-RINSE": "Обслуговування",
+    "WORK-POWER": "Інші", "WORK-FLOW": "Заміна", "WORK-RINSE": "Ремонт",
 };
 await ResourceCatalog.init();
 const catalogSeed = await ResourceCatalog.bulkWrite(catalog.map(([kind, code, name, uah]) => ({

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { BarChart3, ClipboardList, ReceiptText, Wallet } from "lucide-react";
 import { Empty, Kpi, Skeleton } from "@/components/cabinet/ui";
-import { BOOKS_ACCOUNTS, EXPENSE_CATEGORIES, EXPENSE_LABELS, type BooksReport } from "@/lib/books/types";
+import { BOOKS_ACCOUNTS, EXPENSE_CATEGORIES, EXPENSE_LABELS, isOutflow, ledgerTitle, type BooksReport } from "@/lib/books/types";
 import { api, formatDateTime } from "@/lib/client-api";
 import { useApi } from "@/lib/use-api";
 import { formatKop, uahToKop } from "@/shared/money";
@@ -138,10 +138,10 @@ export default function BooksLedgerView({ initialPeriod }: { initialPeriod: { fr
                     {(["", ...BOOKS_ACCOUNTS] as const).map((key) => <button key={key} type="button" className={`tab${account === key ? " on" : ""}`} aria-pressed={account === key} onClick={() => { setAccount(key); setPage(1); }}>{key ? accountCodes[key] : "Усі операції"}</button>)}
                 </div>}
                 {data && <><header><h2>{tab === "expenses" ? "Журнал витрат" : "Журнал операцій"}</h2><span className="mute">{data.total} за період · час Києва</span></header>
-                {data.entries.length === 0 ? <Empty icon={<ReceiptText size={24} />} title="Операцій за цей період немає">У журналі з’являються підтверджені оплати та записані витрати.</Empty> : <div className="tscroll"><table className="tbl">
+                {data.entries.length === 0 ? <Empty icon={<ReceiptText size={24} />} title="Операцій за цей період немає">У журналі з’являються підтверджені надходження та записані витрати.</Empty> : <div className="tscroll"><table className="tbl">
                     <thead><tr><th scope="col">Коли</th><th scope="col">Операція</th><th scope="col">Рахунок</th><th scope="col">Записав(ла)</th><th scope="col">Сума</th></tr></thead>
                     <tbody>{data.entries.map((entry) => <tr key={entry.id}>
-                        <td className="nw">{formatDateTime(entry.at)}</td><td><strong>{entry.kind === "payment" ? `Оплата · ${entry.jobNumber}` : entry.kind === "collection_in" ? "Інкасація · з GR" : entry.kind === "collection_out" ? "Інкасація · до VK" : entry.category ? EXPENSE_LABELS[entry.category] : "Витрата"}</strong>{(entry.note || entry.reference) && <small className="mute books-entry-note">{[entry.note, entry.reference].filter(Boolean).join(" · ")}</small>}</td><td>{accountCodes[entry.account]}</td><td>{entry.by}</td><td className={`num nw${entry.kind === "expense" || entry.kind === "collection_out" ? " books-error" : ""}`}>{formatKop(entry.kind === "expense" || entry.kind === "collection_out" ? -entry.amountKop : entry.amountKop)}</td>
+                        <td className="nw">{formatDateTime(entry.at)}</td><td><strong>{ledgerTitle(entry)}</strong>{(entry.note || entry.reference) && <small className="mute books-entry-note">{[entry.note, entry.reference].filter(Boolean).join(" · ")}</small>}</td><td>{accountCodes[entry.account]}</td><td>{entry.by}</td><td className={`num nw${isOutflow(entry.kind) ? " books-error" : ""}`}>{formatKop(isOutflow(entry.kind) ? -entry.amountKop : entry.amountKop)}</td>
                     </tr>)}</tbody>
                 </table></div>}
                 <BooksPager page={page} total={data.total} limit={data.limit} onPage={setPage} />
