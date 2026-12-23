@@ -3,6 +3,7 @@
 .director-nav a.tab { min-height: 44px; padding: 8px 4px; background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--soft); }
 .director-nav a.tab:hover, .director-nav a.tab[aria-current] { color: var(--ink); }
 .director-nav a.tab[aria-current] { border-bottom-color: var(--ac); }
+.director-nav a.tab.on { color: var(--onc); }
 .finance-analytics { display: grid; gap: 16px; min-width: 0; }
 .finance-analytics-header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px 20px; }
 .finance-analytics-header h1 { font-size: 1.875rem; line-height: 1.15; }

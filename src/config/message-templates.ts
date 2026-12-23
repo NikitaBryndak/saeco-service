@@ -4,16 +4,16 @@
  */
 
 export function otpSms(code: string): string {
-    return `Ваш код підтвердження Saeco Service: ${code}. Не повідомляйте цей код нікому.`;
+    return `Ваш код підтвердження KFix Service: ${code}. Не повідомляйте цей код нікому.`;
 }
 
 export function passwordRecoverySms(code: string): string {
-    return `Код для відновлення пароля Saeco Service: ${code}. Якщо це не ви — проігноруйте повідомлення.`;
+    return `Код для відновлення пароля KFix Service: ${code}. Якщо це не ви — проігноруйте повідомлення.`;
 }
 
 export function activationLinkSms(name: string, link: string): string {
     const who = name.trim();
-    return `${who ? `${who}, в` : "В"}ідкрийте кабінет Saeco Service та задайте пароль: ${link}`;
+    return `${who ? `${who}, в` : "В"}ідкрийте кабінет KFix Service та задайте пароль: ${link}`;
 }
 
 // ─── In-app notifications (repair) ───────────────────────────────────

@@ -52,8 +52,8 @@ export default function Header() {
             }}
           >
             <Image
-              src="/image/logo.png"
-              alt="Saeco Service"
+              src="/image/kfix-logo.png"
+              alt="KFix Service"
               fill
               className="object-contain object-left"
               priority
@@ -66,7 +66,7 @@ export default function Header() {
               <a
                 key={item.id}
                 href={`#${item.id}`}
-                className="relative group text-sm uppercase tracking-widest font-medium text-gray-200 hover:text-white transition-colors"
+                className="relative group text-sm uppercase tracking-widest font-medium text-foreground/80 hover:text-foreground transition-colors"
               >
                 {item.label}
                 <span className="absolute -bottom-1 left-0 h-0.5 w-0 bg-accent transition-all duration-300 group-hover:w-full" />
@@ -74,7 +74,7 @@ export default function Header() {
             ))}
             <a
               href="tel:+380689070070"
-              className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-bold uppercase tracking-wider text-white transition-colors hover:bg-accent-bright"
+              className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-bold uppercase tracking-wider text-on-accent transition-colors hover:bg-accent-bright"
             >
               <Phone className="w-4 h-4" aria-hidden="true" />
               Зв&apos;язатися
@@ -85,13 +85,13 @@ export default function Header() {
             <a
               href="tel:+380689070070"
               aria-label="Подзвонити"
-              className="p-2 text-accent-bright hover:text-white transition-colors"
+              className="p-2 text-accent-bright hover:text-foreground transition-colors"
             >
               <Phone className="w-6 h-6" />
             </a>
             <button
               type="button"
-              className="p-2 text-white"
+              className="p-2 text-foreground"
               onClick={() => setIsMenuOpen((v) => !v)}
               aria-label={isMenuOpen ? "Закрити меню" : "Відкрити меню"}
               aria-expanded={isMenuOpen}
@@ -122,14 +122,14 @@ export default function Header() {
             key={item.id}
             href={`#${item.id}`}
             onClick={closeMenu}
-            className="text-3xl font-light uppercase tracking-widest text-white hover:text-accent-bright transition-colors"
+            className="text-3xl font-light uppercase tracking-widest text-foreground hover:text-accent-bright transition-colors"
           >
             {item.label}
           </a>
         ))}
         <a
           href="tel:+380689070070"
-          className="mt-2 inline-flex max-w-full items-center gap-3 rounded-full bg-accent px-6 py-3 text-lg font-bold uppercase tracking-wider text-white"
+          className="mt-2 inline-flex max-w-full items-center gap-3 rounded-full bg-accent px-6 py-3 text-lg font-bold uppercase tracking-wider text-on-accent"
         >
           <Phone className="w-5 h-5" aria-hidden="true" />
           Подзвонити

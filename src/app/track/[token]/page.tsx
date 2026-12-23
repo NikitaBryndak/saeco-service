@@ -10,7 +10,7 @@ import { formatDateTime } from "@/lib/client-api";
 import { timeAgo } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Стан ремонту | Saeco сервіс", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Стан ремонту | KFix Service", robots: { index: false, follow: false } };
 
 export default async function TrackPage({ params }: { params: Promise<{ token: string }> }) {
     const { token } = await params;

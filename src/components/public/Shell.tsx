@@ -7,8 +7,8 @@ export default function Shell({ title, subtitle, photo, position, children, wide
     return (
         <div className="cab">
             <div className="top" style={{ justifyContent: "space-between" }}>
-                <Link href="/" className="brand" aria-label="Saeco Service — на головну" style={{ position: "relative", width: 150, height: 36, display: "block" }}>
-                    <Image src="/image/logo.png" alt="Saeco Service" fill sizes="150px" priority style={{ objectFit: "contain", objectPosition: "left" }} />
+                <Link href="/" className="brand" aria-label="KFix Service — на головну" style={{ position: "relative", width: 152, height: 44, display: "block" }}>
+                    <Image src="/image/kfix-logo.png" alt="KFix Service" fill sizes="152px" priority style={{ objectFit: "contain", objectPosition: "left" }} />
                 </Link>
                 <Link href="/" className="mute" style={{ fontSize: 14 }}>← На сайт</Link>
             </div>

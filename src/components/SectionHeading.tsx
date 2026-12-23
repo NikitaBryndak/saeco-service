@@ -13,7 +13,7 @@ export default function SectionHeading({
         <span className="h-px w-8 bg-accent" aria-hidden="true" />
         {eyebrow}
       </p>
-      <h2 className="text-4xl md:text-5xl font-bold tracking-tight text-white">{title}</h2>
+      <h2 className="text-4xl md:text-5xl font-bold tracking-tight text-foreground">{title}</h2>
       {children && <p className="mt-5 text-lg leading-relaxed text-muted">{children}</p>}
     </div>
   );

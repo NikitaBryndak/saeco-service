@@ -1,7 +1,7 @@
 import { Send, Phone, PhoneCall, Instagram, Mail, Clock } from "lucide-react";
 import SectionHeading from "./SectionHeading";
 
-const linkClass = "flex items-center gap-3 text-lg font-medium text-gray-200 transition-colors hover:text-white";
+const linkClass = "flex items-center gap-3 text-lg font-medium text-foreground/80 transition-colors hover:text-foreground";
 
 export default function Contact() {
   return (
@@ -22,10 +22,10 @@ export default function Contact() {
               allowFullScreen
               loading="lazy"
               referrerPolicy="no-referrer-when-downgrade"
-              className="absolute inset-0 grayscale-[0.6] transition-all duration-700 hover:grayscale-0"
+              className="absolute inset-0"
             ></iframe>
             <div className="absolute bottom-4 left-4 right-4 rounded-xl border border-line bg-background/90 px-5 py-4 backdrop-blur-md md:max-w-xs">
-              <p className="text-sm font-medium text-white md:text-base">
+              <p className="text-sm font-medium text-foreground md:text-base">
                 м. Хмельницький, вул. Подільська, 171/1
               </p>
               <a
@@ -48,13 +48,13 @@ export default function Contact() {
               <div className="space-y-3">
                 <a
                   href="tel:+380689070070"
-                  className="block text-3xl font-bold tracking-tight text-white transition-colors hover:text-accent-bright"
+                  className="block text-3xl font-bold tracking-tight text-foreground transition-colors hover:text-accent-bright"
                 >
                   +38 068 90 700 70
                 </a>
                 <a
                   href="tel:+380969962525"
-                  className="block text-2xl font-medium tracking-tight text-gray-300 transition-colors hover:text-white"
+                  className="block text-2xl font-medium tracking-tight text-foreground/80 transition-colors hover:text-foreground"
                 >
                   +38 096 99 625 25
                 </a>
@@ -66,15 +66,15 @@ export default function Contact() {
                 <h3 className="mb-5 text-sm font-bold uppercase tracking-widest text-accent-bright">Написати</h3>
                 <div className="space-y-3">
                   <a href="mailto:khmsaeco@gmail.com" className={linkClass}>
-                    <Mail className="h-5 w-5 shrink-0 text-secondary-bright" aria-hidden="true" />
+                    <Mail className="h-5 w-5 shrink-0 text-accent-bright" aria-hidden="true" />
                     khmsaeco@gmail.com
                   </a>
                   <a href="https://t.me/saeco_khmel" target="_blank" rel="noopener noreferrer" className={linkClass}>
-                    <Send className="h-5 w-5 shrink-0 text-secondary-bright" aria-hidden="true" />
+                    <Send className="h-5 w-5 shrink-0 text-accent-bright" aria-hidden="true" />
                     @saeco_khmel
                   </a>
                   <a href="viber://chat?number=+380969962525" className={linkClass}>
-                    <PhoneCall className="h-5 w-5 shrink-0 text-secondary-bright" aria-hidden="true" />
+                    <PhoneCall className="h-5 w-5 shrink-0 text-accent-bright" aria-hidden="true" />
                     Viber
                   </a>
                 </div>
@@ -88,11 +88,11 @@ export default function Contact() {
                 <dl className="space-y-3 text-base">
                   <div>
                     <dt className="text-sm text-muted">Пн–Пт</dt>
-                    <dd className="font-bold text-white">9:00 – 18:00</dd>
+                    <dd className="font-bold text-foreground">9:00 – 18:00</dd>
                   </div>
                   <div>
                     <dt className="text-sm text-muted">Сб–Нд</dt>
-                    <dd className="font-bold text-white">За домовленістю</dd>
+                    <dd className="font-bold text-foreground">За домовленістю</dd>
                   </div>
                 </dl>
               </div>
@@ -105,7 +105,7 @@ export default function Contact() {
               className="flex items-center justify-center gap-4 rounded-2xl border border-line bg-surface p-6 transition-colors hover:border-accent/60 hover:bg-surface-2"
             >
               <Instagram className="h-7 w-7 text-accent-bright" aria-hidden="true" />
-              <span className="text-xl font-bold text-white">Instagram</span>
+              <span className="text-xl font-bold text-foreground">Instagram</span>
             </a>
           </div>
         </div>

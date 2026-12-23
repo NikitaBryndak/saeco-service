@@ -26,8 +26,8 @@ export default function Shell({ user, groups, showBell, children }: { user: { na
             <div className="app">
                 <aside className={`rail${drawer ? " open" : ""}`} aria-label="Навігація кабінету">
                     <button type="button" className="ib rail-close" aria-label="Закрити навігацію" onClick={() => setOpen(false)}><X size={18} aria-hidden="true" /></button>
-                    <Link href="/" className="brand" aria-label="Saeco Service — на сайт">
-                        <Image src="/image/logo.png" alt="Saeco Service" fill sizes="200px" style={{ objectFit: "contain", objectPosition: "left" }} />
+                    <Link href="/" className="brand" aria-label="KFix Service — на сайт">
+                        <Image src="/image/kfix-logo.png" alt="KFix Service" fill sizes="200px" style={{ objectFit: "contain", objectPosition: "left" }} />
                     </Link>
                     <nav className="col" style={{ gap: 4 }}>
                         <Link href="/dashboard" className={`it${pathname === "/dashboard" ? " on" : ""}`} aria-current={pathname === "/dashboard" ? "page" : undefined}>

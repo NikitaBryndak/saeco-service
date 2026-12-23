@@ -43,7 +43,7 @@ export default function BooksReceipt({ job }: { job: BooksJob }) {
         if (!doc || !view || !paper.current) { setError(true); return; }
         setError(false);
         doc.documentElement.lang = "uk";
-        doc.title = `Saeco Service · ${job.number}`;
+        doc.title = `KFix Service · ${job.number}`;
         const style = doc.createElement("style");
         style.textContent = paperStyles;
         doc.head.replaceChildren(style);
@@ -61,8 +61,8 @@ export default function BooksReceipt({ job }: { job: BooksJob }) {
             <header className="promo">
                 <div><h1>Скануй QR</h1><p><b>Замовляй широкий асортимент продукції за оптовими цінами</b></p></div>
                 {/* eslint-disable-next-line @next/next/no-img-element -- cloned into a standalone print document */}
-                <img src="/image/receipt-qr.svg" alt="Instagram Saeco" width={106} height={106} />
-                <b>Підписуйся на Instagram Saeco</b><span>@SAECO_KHMEL</span>
+                <img src="/image/receipt-qr.svg" alt="Instagram KFix Service" width={106} height={106} />
+                <b>Підписуйся на наш Instagram</b><span>@SAECO_KHMEL</span>
             </header>
             <div className="order"><div>Замовлення № {job.number}</div>{date && <div>{formatDateTime(date)}</div>}</div>
             <div className="contact"><p><b>ПІБ:</b> {job.clientName}</p><p><b>Телефон:</b> {job.clientPhone}</p></div>

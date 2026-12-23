@@ -1,4 +1,4 @@
-# Saeco Service
+# KFix Service
 
 Website and back office for a coffee-machine repair shop in Khmelnytskyi: public tracking and role-based workspaces for intake, technicians, directors, accountants, administrators, and clients. Next.js 16, MongoDB (Mongoose), next-auth, Tailwind v4.
 

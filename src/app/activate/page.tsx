@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import Shell from "@/components/public/Shell";
 import { ActivateForm } from "@/components/public/AuthForms";
 
-export const metadata: Metadata = { title: "Активація акаунта | Saeco сервіс", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Активація акаунта | KFix Service", robots: { index: false, follow: false } };
 
 export default function ActivatePage() {
     return (

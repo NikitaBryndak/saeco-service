@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import Shell from "@/components/public/Shell";
 import { LoginForm } from "@/components/public/AuthForms";
 
-export const metadata: Metadata = { title: "Вхід | Saeco сервіс", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Вхід | KFix Service", robots: { index: false, follow: false } };
 
 export default function LoginPage() {
     return (

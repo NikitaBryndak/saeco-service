@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { ArrowUpRight } from "lucide-react";
 import SectionHeading from "./SectionHeading";
 
@@ -56,27 +55,22 @@ export default function Services() {
               key={service.id}
               className="group relative flex flex-col rounded-2xl border border-line bg-surface p-7 transition-colors duration-300 hover:border-accent/60 hover:bg-surface-2"
             >
-              <div className="relative mb-6 h-16 w-16">
-                <Image
-                  src={service.image}
-                  alt=""
-                  fill
-                  className="object-contain"
-                  sizes="64px"
-                />
+              <div className="mb-6 grid h-16 w-16 place-items-center rounded-2xl bg-accent/12" aria-hidden="true">
+                {/* The icons are one-colour PNGs: used as a mask so they take the brand coral. */}
+                <span className="h-9 w-9 bg-accent-bright mask-contain mask-center mask-no-repeat" style={{ maskImage: `url(${service.image})` }} />
               </div>
 
-              <p className="mb-2 text-xs font-bold uppercase tracking-widest text-accent-bright lg:min-h-8">
+              <p className="mb-2 text-xs font-bold uppercase tracking-widest text-accent-bright">
                 {service.subtitle}
               </p>
-              <h3 className="mb-3 text-xl font-bold text-white lg:min-h-14">{service.title}</h3>
+              <h3 className="mb-3 text-xl font-bold text-foreground">{service.title}</h3>
               <p className="mb-8 text-sm leading-relaxed text-muted">{service.description}</p>
 
               <div className="mt-auto border-t border-line pt-6">
-                <p className="mb-5 text-3xl font-bold tracking-tight text-white">{service.price}</p>
+                <p className="mb-5 text-3xl font-bold tracking-tight text-foreground">{service.price}</p>
                 <a
                   href="tel:+380677566376"
-                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-line px-4 py-3.5 text-xs font-bold uppercase tracking-wide whitespace-nowrap text-white transition-all duration-300 group-hover:border-accent group-hover:bg-accent"
+                  className="flex w-full items-center justify-between gap-2 rounded-xl border border-line px-4 py-3.5 text-xs font-bold uppercase tracking-wide whitespace-nowrap text-foreground transition-all duration-300 group-hover:border-accent group-hover:bg-accent group-hover:text-on-accent"
                 >
                   {service.buttonText}
                   <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />

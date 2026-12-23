@@ -43,7 +43,7 @@ const goods = [
 
 export default function Goods() {
   return (
-    <section id="real-services" className="relative border-t border-line py-20 md:py-28">
+    <section id="real-services" className="relative border-t border-line bg-deep py-20 md:py-28">
       <div className="container mx-auto px-4 md:px-6">
         <SectionHeading eyebrow="Товар" title="Кавомашини, кава, чай і догляд">
           Широкий вибір кавомашин, кави, чаю та засобів догляду за кавовим обладнанням.
@@ -62,20 +62,20 @@ export default function Goods() {
                 className="object-cover transition-transform duration-700 group-hover:scale-105"
                 sizes="(max-width: 768px) 100vw, 50vw"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/55 to-black/10" />
+              <div className="absolute inset-0 bg-gradient-to-t from-background/95 via-background/65 to-background/10" />
 
-              <span className="absolute right-5 top-5 rounded-full border border-white/20 bg-black/60 px-4 py-1.5 text-sm font-bold text-white backdrop-blur-md">
+              <span className="absolute right-5 top-5 rounded-full border border-white/20 bg-background/75 px-4 py-1.5 text-sm font-bold text-foreground backdrop-blur-md">
                 {item.price}
               </span>
 
               <div className="relative z-10 mt-auto flex w-full flex-col items-start p-7">
-                <h3 className="mb-3 text-3xl font-bold text-white">{item.title}</h3>
-                <p className="mb-6 max-w-md text-base leading-relaxed text-gray-200">
+                <h3 className="mb-3 text-3xl font-bold text-foreground">{item.title}</h3>
+                <p className="mb-6 max-w-md text-base leading-relaxed text-foreground/80">
                   {item.description}
                 </p>
                 <a
                   href={`tel:${item.phone}`}
-                  className="inline-flex items-center gap-2 rounded-full bg-accent px-6 py-3 text-sm font-bold uppercase tracking-wider text-white transition-colors hover:bg-accent-bright"
+                  className="inline-flex items-center gap-2 rounded-full bg-accent px-6 py-3 text-sm font-bold uppercase tracking-wider text-on-accent transition-colors hover:bg-accent-bright"
                 >
                   <Phone className="h-4 w-4" aria-hidden="true" />
                   {item.buttonText}

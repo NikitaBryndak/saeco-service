@@ -19,8 +19,8 @@ const unbounded = Unbounded({
 });
 
 export const metadata: Metadata = {
-  title: "Ремонт та обслуговування кавомашин Хмельницький | Saeco сервіс",
-  description: "Сервісний центр кавового обладнання Saeco, DeLonghi у Хмельницькому надає послуги з ремонту кавомашин в Хмельницькому, сервісу та оренди кавомашин",
+  title: "Ремонт та обслуговування кавомашин Хмельницький | KFix Service",
+  description: "KFix Service — сервіс кавового обладнання у Хмельницькому: ремонт кавомашин Saeco, DeLonghi та інших брендів, обслуговування й оренда",
   icons: {
     icon: "/image/website-icon.png",
   },
@@ -37,17 +37,17 @@ export const metadata: Metadata = {
     },
   },
   openGraph: {
-    title: "Ремонт та обслуговування кавомашин Хмельницький | Saeco сервіс",
-    description: "Сервісний центр кавового обладнання Saeco, DeLonghi у Хмельницькому надає послуги з ремонту кавомашин в Хмельницькому, сервісу та оренди кавомашин",
+    title: "Ремонт та обслуговування кавомашин Хмельницький | KFix Service",
+    description: "KFix Service — сервіс кавового обладнання у Хмельницькому: ремонт кавомашин Saeco, DeLonghi та інших брендів, обслуговування й оренда",
     url: 'https://www.saeco-remont.com.ua',
-    siteName: "Saeco сервіс",
+    siteName: "KFix Service",
     locale: 'uk-UA',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: "Ремонт та обслуговування кавомашин Хмельницький | Saeco сервіс",
-    description: "Сервісний центр кавового обладнання Saeco, DeLonghi у Хмельницькому надає послуги з ремонту кавомашин в Хмельницькому, сервісу та оренди кавомашин",
+    title: "Ремонт та обслуговування кавомашин Хмельницький | KFix Service",
+    description: "KFix Service — сервіс кавового обладнання у Хмельницькому: ремонт кавомашин Saeco, DeLonghi та інших брендів, обслуговування й оренда",
   },
 };
 
@@ -59,7 +59,7 @@ export default function RootLayout({
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "LocalBusiness",
-    "name": "Saeco сервіс",
+    "name": "KFix Service",
     "image": "https://www.saeco-remont.com.ua/image/website-icon.png",
     "@id": "https://www.saeco-remont.com.ua",
     "url": "https://www.saeco-remont.com.ua",
@@ -91,10 +91,8 @@ export default function RootLayout({
   };
 
   return (
-    <html lang="uk">
-      <body
-        className={`${sofiaSans.variable} ${unbounded.variable} antialiased`}
-      >
+    <html lang="uk" className={`${sofiaSans.variable} ${unbounded.variable}`}>
+      <body className="antialiased">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

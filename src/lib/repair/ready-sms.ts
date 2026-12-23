@@ -47,7 +47,7 @@ export async function readySms(jobId: string, sendBy?: string) {
         }
         let status: Attempt["status"];
         try {
-            const result = await sendSMS(job.clientPhone, `Saeco Service: ремонт ${job.number} завершено. До сплати ${formatKop(payable)}. Зверніться до сервісу для видачі апарата.`);
+            const result = await sendSMS(job.clientPhone, `KFix Service: ремонт ${job.number} завершено. До сплати ${formatKop(payable)}. Зверніться до сервісу для видачі апарата.`);
             status = result.provider === "mock" ? "mock" : "submitted";
         } catch {
             status = "failed";

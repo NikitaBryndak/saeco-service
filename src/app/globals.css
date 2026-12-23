@@ -1,17 +1,17 @@
 @import "tailwindcss";
 
 @theme {
-  --color-background: #0b0a0b;
-  --color-foreground: #e8e6e3;
-  --color-surface: #141214;
-  --color-surface-2: #1c191c;
+  --color-background: #121116; /* deep graphite: Pantone Blue Graphite #323137 taken down to near-black, so photos and text stay crisp */
+  --color-foreground: #fff;
+  --color-deep: #0b0a0e;
+  --color-surface: #1c1b22;
+  --color-surface-2: #26252d;
   --color-line: rgb(255 255 255 / 0.09);
-  --color-muted: #a3a1a8;
+  --color-muted: #aaa8b3;
 
-  --color-accent: #d6001c; /* Saeco Red */
-  --color-accent-bright: #ff4b5e; /* red for text on dark backgrounds (AA contrast) */
-  --color-secondary: #008c45; /* Italian Green */
-  --color-secondary-bright: #2fbf71;
+  --color-accent: #ff6f61; /* Pantone 16-1546 Living Coral */
+  --color-accent-bright: #ff8f84; /* coral for text and hover on graphite (AA contrast) */
+  --color-on-accent: #121116; /* white fails contrast on coral */
 
   --font-sofia: var(--font-sofia-sans);
 }
@@ -30,7 +30,7 @@ body {
 
 ::selection {
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 
 :focus-visible {
@@ -49,12 +49,12 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #333;
+  background: var(--color-surface-2);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #555;
+  background: #323137;
 }
 
 @media (prefers-reduced-motion: reduce) {

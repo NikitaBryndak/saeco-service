@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Shell from "@/components/public/Shell";
 import { RegisterForm } from "@/components/public/AuthForms";
 
-export const metadata: Metadata = { title: "Реєстрація | Saeco сервіс", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Реєстрація | KFix Service", robots: { index: false, follow: false } };
 
 export default function RegisterPage() {
     return (
