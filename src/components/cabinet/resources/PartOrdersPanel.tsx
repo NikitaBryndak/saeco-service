@@ -31,7 +31,8 @@ function OrderLines({ lines, urgent = false, picker }: { lines: PartOrderLine[];
     </ul>;
 }
 
-export function PartOrdersPanel() {
+/** The ordering list. `recommended` shows it as its own menu page: page title, no order history. */
+export function PartOrdersPanel({ recommended = false }: { recommended?: boolean }) {
     const { result, reload } = useApi<{ lines: PartOrderLine[]; orders: PartOrder[] }>(path);
     const { write, busy } = useResourceMutation();
     const data = result?.ok ? result.data : null;
@@ -48,10 +49,12 @@ export function PartOrdersPanel() {
         else next[id] = value;
         return next;
     }) };
-    return <section className={styles.stack} aria-label="Замовлення запчастин">
-        <header className={styles.orderHeader}>
-            <div><h2 className={styles.sectionTitle}>Замовлення запчастин</h2><p className="mute">Потреба ремонтів і поповнення складу в одному списку.</p></div>
-        </header>
+    return <section className={styles.stack} aria-label={recommended ? "Рекомендовано до замовлення" : "Замовлення запчастин"}>
+        {recommended
+            ? <header className={styles.masthead}><h1>Рекомендовано до замовлення</h1><p className="mute">Нестача для погоджених ремонтів і позиції нижче мінімального залишку. Створені замовлення — у «Деталі й підмінні апарати» → «Замовлення».</p></header>
+            : <header className={styles.orderHeader}>
+                <div><h2 className={styles.sectionTitle}>Замовлення запчастин</h2><p className="mute">Потреба ремонтів і поповнення складу в одному списку.</p></div>
+            </header>}
         <ResourceResponse result={result} reload={reload}>
             {data && <div className={styles.stack}>
                 {lines.length > 0 && <div className={styles.orderToolbar}>
@@ -63,7 +66,7 @@ export function PartOrdersPanel() {
                 {urgent.length > 0 && <section className={styles.orderGroup} data-urgent="true"><h3><AlertTriangle size={17} aria-hidden="true" /> Терміново для ремонтів <small>{urgent.length}</small></h3><OrderLines lines={urgent} urgent picker={picker} /></section>}
                 {reserve.length > 0 && <section className={styles.orderGroup}><h3><Package size={17} aria-hidden="true" /> Поповнення складу <small>{reserve.length}</small></h3><OrderLines lines={reserve} picker={picker} /></section>}
                 {!lines.length && <p className="card p mute">Немає незакритої потреби. Мінімальні залишки задаються в каталозі запчастин.</p>}
-                {data.orders.length > 0 && <section className={styles.orderHistory} aria-label="Створені замовлення"><h3 className={styles.sectionTitle}>Створені замовлення</h3>
+                {!recommended && data.orders.length > 0 && <section className={styles.orderHistory} aria-label="Створені замовлення"><h3 className={styles.sectionTitle}>Створені замовлення</h3>
                     {data.orders.map((order) => <details className={styles.orderGroup} key={order.id}><summary><strong>{formatDateTime(order.createdAt)}</strong> <span className="mute">· {order.createdBy}</span> <span className={`chip ${order.closedAt ? "ok" : "warn"}`}>{order.closedAt ? "Закрито" : "Очікує надходження"}</span></summary>
                         <OrderLines lines={order.lines} />
                         {!order.closedAt && <div className={styles.orderFooter}><p className="mute">Після отримання деталі оприбутковуються. Ремонти, для яких є всі запчастини, автоматично переходять у роботу.</p><button className="btn o s" type="button" disabled={busy} onClick={async () => { await write(path, "PATCH", { id: order.id }, "Замовлення закрито, запчастини оприбутковано."); reload(); }}>Отримано · закрити замовлення</button></div>}

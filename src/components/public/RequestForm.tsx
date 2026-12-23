@@ -23,7 +23,7 @@ export default function RequestForm() {
         const res = await api<Created>("/api/public/requests", {
             method: "POST",
             body: await creationPayload({
-                name: data.get("name"), phoneNumber: data.get("phoneNumber"), description: data.get("description"),
+                firstName: data.get("firstName"), lastName: data.get("lastName"), phoneNumber: data.get("phoneNumber"), description: data.get("description"),
                 device: { brand: data.get("brand") ?? "", model: data.get("model") ?? "" },
                 urgency: data.get("urgent") ? "urgent" : "normal", faultCategory: data.get("faultCategory") || undefined, website: data.get("website") ?? "",
                 intakeNote: data.get("intakeNote") || undefined, missingAccessories: data.getAll("missingAccessories"),
@@ -48,8 +48,9 @@ export default function RequestForm() {
         <Shell title="Заявка на ремонт" subtitle="Опишіть проблему — менеджер зв'яжеться з вами, а ви зможете стежити за ремонтом онлайн." photo="/image/machine.jpg" position="50% 35%">
             <form onSubmit={onSubmit} className="card p col" style={{ gap: 18 }} noValidate>
                 <div className="frm">
-                    <div className="fld"><label htmlFor="name">Ім&apos;я</label><input id="name" name="name" required autoComplete="name" className="in" placeholder="Марія" /></div>
-                    <div className="fld"><label htmlFor="phoneNumber">Телефон</label><input id="phoneNumber" name="phoneNumber" required type="tel" autoComplete="tel" inputMode="tel" className="in" placeholder="068 907 00 70" /></div>
+                    <div className="fld"><label htmlFor="firstName">Ім&apos;я</label><input id="firstName" name="firstName" required autoComplete="given-name" className="in" placeholder="Марія" /></div>
+                    <div className="fld"><label htmlFor="lastName">Прізвище</label><input id="lastName" name="lastName" required autoComplete="family-name" className="in" placeholder="Коваль" /></div>
+                    <div className="fld f2"><label htmlFor="phoneNumber">Телефон</label><input id="phoneNumber" name="phoneNumber" required type="tel" autoComplete="tel" inputMode="tel" className="in" placeholder="068 907 00 70" /></div>
                     <div className="fld"><label htmlFor="brand">Марка кавомашини</label><input id="brand" name="brand" className="in" list="req-brands" placeholder="Saeco, DeLonghi…" /><datalist id="req-brands">{KNOWN_BRANDS.map((b) => <option key={b} value={b} />)}</datalist></div>
                     <div className="fld"><label htmlFor="model">Модель</label><input id="model" name="model" className="in" placeholder="Xelsis, Magnifica…" /></div>
                     <div className="fld f2"><label htmlFor="faultCategory">Що саме не так</label><select id="faultCategory" name="faultCategory" className="in" defaultValue=""><option value="">Оберіть найближче</option>{FAULT_CATEGORIES.map((c) => <option key={c} value={c}>{FAULT_LABELS[c]}</option>)}</select></div>

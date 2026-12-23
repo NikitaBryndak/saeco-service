@@ -40,7 +40,7 @@ async function json(res: Response) {
 
 async function submitRequest(overrides: Record<string, unknown> = {}, ip = nextIp()) {
     const res = await publicRequest(
-        jsonRequest("/api/public/requests", "POST", { name: "Марія Коваль", phoneNumber: PHONES.client, description: "Кавомашина не заварює каву, шумить", device: { brand: "Saeco", model: "Xelsis" }, ...overrides }, { "x-forwarded-for": ip }) as NextRequest,
+        jsonRequest("/api/public/requests", "POST", { firstName: "Марія", lastName: "Коваль", phoneNumber: PHONES.client, description: "Кавомашина не заварює каву, шумить", device: { brand: "Saeco", model: "Xelsis" }, ...overrides }, { "x-forwarded-for": ip }) as NextRequest,
     );
     return json(res);
 }
@@ -188,7 +188,7 @@ describe("happy path through the real handlers", () => {
     it("creates a phone reservation without custody and filters the front list by assigned master", async () => {
         await signInAs(cast.manager);
         const reservation = await json(await jobsCreate(jsonRequest("/api/jobs", "POST", {
-            name: "Марія Коваль", phoneNumber: PHONES.client, description: "Кавомашина шумить", source: "phone", device: {}, urgency: "urgent",
+            clientPhone: PHONES.client, description: "Кавомашина шумить", source: "phone", device: {}, urgency: "urgent",
         }) as NextRequest));
         expect(reservation.status).toBe(201);
         const { id } = reservation.body;
@@ -493,7 +493,7 @@ describe("visibility", () => {
 
     it("the manager sees everything, including phones, and can search by name, number and phone", async () => {
         const a = await newPoolJob();
-        await submitRequest({ name: "Олексій Бондар", phoneNumber: "+380931112233", description: "Протікає зверху, потрібна діагностика" });
+        await submitRequest({ firstName: "Олексій", lastName: "Бондар", phoneNumber: "+380931112233", description: "Протікає зверху, потрібна діагностика" });
         await signInAs(cast.manager);
         const all = await json(await jobsList(jsonRequest("/api/jobs", "GET") as NextRequest));
         expect(all.body.total).toBe(2);
@@ -532,10 +532,11 @@ describe("visibility", () => {
 });
 
 describe("walk-in registration", () => {
-    const body = { name: "Іван Петренко", phoneNumber: "0671234567", description: "Приніс на ремонт, не гріє воду", device: { brand: "Delonghi", model: "Magnifica" }, urgency: "urgent" };
+    const body = { clientPhone: "0671234567", description: "Приніс на ремонт, не гріє воду", device: { brand: "Delonghi", model: "Magnifica" }, urgency: "urgent" };
 
-    it("creates a received job, a pending client account and the SLA", async () => {
+    it("records a received job with the SLA for a freshly registered client", async () => {
         await signInAs(cast.manager);
+        await User.create({ name: "Іван Петренко", phoneNumber: "+380671234567", role: "client" });
         const res = await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, sendActivationLink: true }) as NextRequest));
         expect(res.status).toBe(201);
         expect(res.body.activation).toEqual({ requested: true, sent: true });
@@ -551,11 +552,11 @@ describe("walk-in registration", () => {
         expect((await JobEvent.find({ jobId: res.body.id }).sort({ at: 1 }).lean()).map((e) => e.kind)).toEqual(["created", "register", "attachment"]);
     });
 
-    it("does not touch an existing client account, and a failed SMS does not fail the registration", async () => {
+    it("does not touch an existing client account, and a failed SMS does not fail the intake", async () => {
         await signInAs(cast.manager);
         vi.mocked(sendSMS).mockRejectedValueOnce(new Error("gateway down"));
         vi.spyOn(console, "error").mockImplementation(() => {});
-        const res = await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, phoneNumber: PHONES.client, sendActivationLink: true }) as NextRequest));
+        const res = await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, clientPhone: PHONES.client, sendActivationLink: true }) as NextRequest));
         expect(res.status).toBe(201);
         expect(res.body.activation.sent).toBe(false);
         expect(await User.countDocuments({ phoneNumber: PHONES.client })).toBe(1);
@@ -565,7 +566,7 @@ describe("walk-in registration", () => {
     it("requires a brand, a valid phone, and the front scope", async () => {
         await signInAs(cast.manager);
         expect((await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, device: { brand: "" } }) as NextRequest))).status).toBe(400);
-        expect((await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, phoneNumber: "abc" }) as NextRequest))).status).toBe(400);
+        expect((await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, clientPhone: "abc" }) as NextRequest))).status).toBe(400);
         for (const who of [cast.master, cast.client]) {
             await signInAs(who);
             expect((await json(await jobsCreate(jsonRequest("/api/jobs", "POST", body) as NextRequest))).status).toBe(403);
@@ -576,7 +577,7 @@ describe("walk-in registration", () => {
 
     it("the client sees the job in their cabinet after activating (matched by phone)", async () => {
         await signInAs(cast.manager);
-        const res = await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, phoneNumber: PHONES.client2 }) as NextRequest));
+        const res = await json(await jobsCreate(photoCreationRequest("/api/jobs", { ...body, clientPhone: PHONES.client2 }) as NextRequest));
         expect(res.status).toBe(201);
         await signInAs(cast.client2);
         const list = await json(await jobsList(jsonRequest("/api/jobs", "GET") as NextRequest));

@@ -30,7 +30,7 @@ const json = async (r: Response) => ({ status: r.status, body: await r.json() })
 const files = () => mongoose.connection.db!.collection("jobfiles.files").countDocuments();
 
 async function newJob(assignTo?: TestUser) {
-    const r = await publicRequest(jsonRequest("/api/public/requests", "POST", { name: "Марія Коваль", phoneNumber: PHONES.client, description: "Кавомашина не заварює каву, шумить", device: { brand: "Saeco" } }, { "x-forwarded-for": "80.0.0.1" }) as NextRequest);
+    const r = await publicRequest(jsonRequest("/api/public/requests", "POST", { firstName: "Марія", lastName: "Коваль", phoneNumber: PHONES.client, description: "Кавомашина не заварює каву, шумить", device: { brand: "Saeco" } }, { "x-forwarded-for": "80.0.0.1" }) as NextRequest);
     const job = (await ServiceJob.findOne({ number: (await r.json()).number }).lean())!;
     const id = String(job._id);
     await signInAs(cast.manager);
@@ -62,7 +62,7 @@ async function download(who: TestUser | null, id: string, aid: string) {
 
 describe("creation photos", () => {
     const input = {
-        name: "Марія Коваль", phoneNumber: PHONES.client, description: "Не гріє воду і шумить", device: { brand: "Saeco" },
+        firstName: "Марія", lastName: "Коваль", phoneNumber: PHONES.client, clientPhone: PHONES.client, description: "Не гріє воду і шумить", device: { brand: "Saeco" },
         intakeNote: "Подряпини збоку", missingAccessories: ["power_cable", "bean_hopper", "drip_tray", "cappuccinatore"],
     };
     const publicPost = (body: unknown, file?: File) => publicRequest(photoCreationRequest("/api/public/requests", body, file, { "x-forwarded-for": "80.0.0.1" }) as NextRequest).then(json);
@@ -307,7 +307,7 @@ describe("who may see photos", () => {
     it("an attachment id from one job does not open under another job's URL", async () => {
         const first = await newJob(cast.master);
         const a = (await upload(cast.manager, first, photo(4))).body;
-        await publicRequest(jsonRequest("/api/public/requests", "POST", { name: "Інший Клієнт", phoneNumber: "+380679000011", description: "Інша кавомашина не вмикається", device: { brand: "Philips" } }, { "x-forwarded-for": "80.0.0.9" }) as NextRequest);
+        await publicRequest(jsonRequest("/api/public/requests", "POST", { firstName: "Інший", lastName: "Клієнт", phoneNumber: "+380679000011", description: "Інша кавомашина не вмикається", device: { brand: "Philips" } }, { "x-forwarded-for": "80.0.0.9" }) as NextRequest);
         const other = String((await ServiceJob.findOne({ clientPhone: "+380679000011" }).lean())!._id);
         await signInAs(cast.manager);
         expect((await download(cast.manager, other, a.id)).status).toBe(404);

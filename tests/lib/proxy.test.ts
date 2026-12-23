@@ -41,6 +41,14 @@ describe("proxy gate for /dashboard", () => {
         expect(accountant.headers.get("location")).toContain("/dashboard/books");
     });
 
+    it.each([
+        ["/dashboard/products", "front-jobs"],
+        ["/dashboard/recommended", "resources"],
+    ])("opens %s for a session signed in before the page existed", async (path, earlier) => {
+        const res = await proxy(await request(path, { phoneNumber: "+380670000008", allowedPages: [earlier] }));
+        expect(res.headers.get("x-middleware-next")).toBe("1");
+    });
+
     it("sends a role to its own home when it asks for a page it lacks", async () => {
         const res = await proxy(await request("/dashboard/front", { phoneNumber: "+380670000004", allowedPages: ["workshop-queue"] }));
         expect(loc(res)).toBe("http://localhost/dashboard/workshop");

@@ -19,12 +19,13 @@ const RENTALS = "/api/resources/rentals";
 const part = { name: "Клапан подачі", code: "dv-018", kind: "part", price: 52000 };
 const work = { name: "Стендова перевірка", code: "w-1", kind: "work", price: 30000 };
 const machine = { code: "пм-02", brand: "SAECO", model: "Lirika", serial: " lir 010 ", condition: "Справний", equipment: "Бак і кабель" };
-const contract = { version: 0, recipient: "Валерія Кравець", phone: "0671234567", depositKop: 300_000, dueOn: "2099-12-20", condition: "Оглянуто при видачі", equipment: "Бак, кабель", signedRef: "К-104 від 17.12" };
+const contract = { version: 0, clientPhone: "0671234567", depositKop: 300_000, dueOn: "2099-12-20", condition: "Оглянуто при видачі", equipment: "Бак, кабель", signedRef: "К-104 від 17.12" };
 const response = async (result: Response | Promise<Response>) => { const r = await result; return { status: r.status, body: await r.json() }; };
 let cast: Record<"admin" | "manager" | "master" | "master2" | "client", TestUser>;
 beforeEach(async () => {
     cast = await makeCast();
     await Promise.all([ResourceCatalog.init(), ResourceMovement.init(), RentalMachine.init(), RentalContract.init()]);
+    await makeUser("+380671234567", "client", "Валерія Кравець");
     await signInAs(await makeUser("+380670000008", "director", "Директор"));
 });
 
@@ -192,6 +193,7 @@ describe("resources API", () => {
         const accept = (data: object) => checkout(jsonRequest(url, "POST", data), routeParams);
         expect((await accept({ ...contract, repairNumber: "R-does-not-exist" })).status).toBe(404);
         expect((await accept({ ...contract, dueOn: "2001-01-01" })).status).toBe(400);
+        expect((await accept({ ...contract, clientPhone: "+380999999999" })).status).toBe(404);
         const raced = await Promise.all([accept({ ...contract, repairNumber: linked.number }), accept({ ...contract, repairNumber: linked.number })]);
         expect(raced.map((r) => r.status).sort()).toEqual([201, 409]);
         const { agreement, item: rented } = await raced.find((r) => r.status === 201)!.json();
@@ -207,7 +209,7 @@ describe("resources API", () => {
 
         const past = await response(agreements(jsonRequest(url, "GET"), routeParams));
         expect(past.body.items).toHaveLength(2);
-        expect(past.body.items[1]).toMatchObject({ reference: agreement.reference, repairNumber: linked.number, phone: "+380671234567", signedRef: contract.signedRef,
+        expect(past.body.items[1]).toMatchObject({ reference: agreement.reference, repairNumber: linked.number, recipient: "Валерія Кравець", phone: "+380671234567", signedRef: contract.signedRef,
             condition: contract.condition, depositKop: contract.depositKop, returnCondition: "Пошкоджено бак" });
         await signInAs(cast.master);
         expect((await agreements(jsonRequest(url, "GET"), routeParams)).status).toBe(403);

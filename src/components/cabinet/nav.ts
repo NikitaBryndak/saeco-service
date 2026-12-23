@@ -1,13 +1,16 @@
-import { ClipboardList, ClipboardCheck, LayoutDashboard, Package, Wallet, Wrench, Users, ScrollText, type LucideIcon } from "lucide-react";
+import { ClipboardList, ClipboardCheck, Coffee, Contact, LayoutDashboard, Package, ShoppingCart, Wallet, Wrench, Users, ScrollText, type LucideIcon } from "lucide-react";
 import { ACCESS_GROUPS } from "@/config/access";
 import { SYSTEM_ROLE_SEEDS } from "@/config/access";
 
 export const PAGE_ICONS: Record<string, LucideIcon> = {
     "my-orders": ClipboardList,
+    clients: Contact,
     "front-jobs": LayoutDashboard,
+    "front-products": Coffee,
     "workshop-queue": Wrench,
     "director-review": ClipboardCheck,
     resources: Package,
+    "recommended-orders": ShoppingCart,
     books: Wallet,
     "cash-operations": Wallet,
     users: Users,

@@ -49,7 +49,7 @@ async function act(user: TestUser | null, id: string, body: Record<string, unkno
 async function intake() {
     await signInAs(cast.manager);
     const res = await json(await jobsCreate(photoCreationRequest("/api/jobs", {
-        name: cast.client.name, phoneNumber: PHONES.client, description: "Кавомашина не заварює каву", device: { brand: "Saeco", model: "Xelsis" },
+        clientPhone: PHONES.client, description: "Кавомашина не заварює каву", device: { brand: "Saeco", model: "Xelsis" },
     }) as NextRequest));
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     return { id: res.body.id as string, token: res.body.publicToken as string };

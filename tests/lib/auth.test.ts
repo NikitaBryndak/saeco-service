@@ -72,13 +72,13 @@ describe("jwt callback", () => {
         const token = await call({ phoneNumber: PHONES.client, role: "client" });
         expect(token.allowedPages).toEqual(["my-orders"]);
         await User.updateOne({ phoneNumber: PHONES.client }, { $set: { role: "manager" } });
-        expect((await call(token)).allowedPages).toEqual(["front-jobs"]);
+        expect((await call(token)).allowedPages).toEqual(["clients", "front-jobs", "front-products"]);
     });
 
     it("propagates a role-permission edit once the role cache is invalidated", async () => {
         await Role.updateOne({ slug: "master" }, { $set: { groups: ["workshop", "front"] } });
         invalidateRoleCache();
-        expect(((await call({ phoneNumber: PHONES.master, role: "master" })).allowedPages as string[]).sort()).toEqual(["front-jobs", "workshop-queue"]);
+        expect(((await call({ phoneNumber: PHONES.master, role: "master" })).allowedPages as string[]).sort()).toEqual(["clients", "front-jobs", "front-products", "workshop-queue"]);
     });
 
     it("strips all access when the account is deactivated or deleted", async () => {

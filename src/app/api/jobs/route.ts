@@ -15,6 +15,7 @@ const listQuerySchema = z.object({
     status: z.enum(REPAIR_STATUSES).optional(),
     q: z.string().max(80).optional(),
     master: z.string().max(32).optional(),
+    client: z.string().max(32).optional(),
     scope: z.enum(["open", "all", "archive"]).optional(),
     focus: z.enum(FOCUSES).optional(),
     sort: z.enum(SORTS).optional(),

@@ -28,11 +28,11 @@ describe("access catalog integrity", () => {
 describe("system role permissions (regression pin of the permission design)", () => {
     const expected: Record<string, string[]> = {
         client: ["my-orders"],
-        manager: ["front-jobs"],
+        manager: ["clients", "front-jobs", "front-products"],
         master: ["workshop-queue"],
-        director: ["front-jobs", "director-ops", "director-review", "resources", "finance-analytics"],
+        director: ["clients", "front-jobs", "front-products", "director-ops", "director-review", "resources", "recommended-orders", "finance-analytics"],
         accountant: ["books", "cash-operations"],
-        admin: ["my-orders", "front-jobs", "workshop-queue", "director-review", "resources", "finance-analytics", "books", "cash-operations", "users", "audit-log", "bank-transfers", "account-ledger"],
+        admin: ["my-orders", "clients", "front-jobs", "front-products", "workshop-queue", "director-review", "resources", "recommended-orders", "finance-analytics", "books", "cash-operations", "users", "audit-log", "bank-transfers", "account-ledger"],
     };
     for (const [slug, pages] of Object.entries(expected)) {
         it(`${slug} gets exactly ${pages.join(", ")}`, () => {

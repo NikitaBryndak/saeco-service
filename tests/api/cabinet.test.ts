@@ -30,7 +30,7 @@ const json = async (r: Response) => ({ status: r.status, body: await r.json() })
 const get = async (h: (r: NextRequest) => Promise<Response>, url: string) => json(await h(jsonRequest(url, "GET") as NextRequest));
 
 async function request(over: Record<string, unknown> = {}) {
-    const r = await publicRequest(jsonRequest("/api/public/requests", "POST", { name: "Марія Коваль", phoneNumber: PHONES.client, description: "Кавомашина не заварює каву, шумить", device: { brand: "Saeco", model: "Xelsis" }, ...over }, { "x-forwarded-for": `70.0.${Math.floor(ip / 250)}.${(ip++ % 250) + 1}` }) as NextRequest);
+    const r = await publicRequest(jsonRequest("/api/public/requests", "POST", { firstName: "Марія", lastName: "Коваль", phoneNumber: PHONES.client, description: "Кавомашина не заварює каву, шумить", device: { brand: "Saeco", model: "Xelsis" }, ...over }, { "x-forwarded-for": `70.0.${Math.floor(ip / 250)}.${(ip++ % 250) + 1}` }) as NextRequest);
     const body = await r.json();
     const job = (await ServiceJob.findOne({ number: body.number }).lean())!;
     return { id: String(job._id), token: job.publicToken, number: body.number as string, status: r.status };
@@ -68,14 +68,14 @@ describe("intake data", () => {
     it("the public form keeps the customer's fault category and a canonical brand", async () => {
         const j = await request({ faultCategory: "noise", device: { brand: "ФІЛІПС", model: "Series 3200" } });
         expect(await ServiceJob.findById(j.id).lean()).toMatchObject({ faultCategory: "noise", device: { brand: "Philips" } });
-        const bad = await publicRequest(jsonRequest("/api/public/requests", "POST", { name: "Марія Коваль", phoneNumber: "+380671999999", description: "Некоректна категорія несправності", faultCategory: "bogus" }, { "x-forwarded-for": "71.0.0.1" }) as NextRequest);
+        const bad = await publicRequest(jsonRequest("/api/public/requests", "POST", { firstName: "Марія", lastName: "Коваль", phoneNumber: "+380671999999", description: "Некоректна категорія несправності", faultCategory: "bogus" }, { "x-forwarded-for": "71.0.0.1" }) as NextRequest);
         expect(bad.status).toBe(400);
     });
 
     it("a walk-in carries all of it from the first moment", async () => {
         await signInAs(cast.manager);
         const r = await json(await jobsCreate(photoCreationRequest("/api/jobs", {
-            name: "Іван Петренко", phoneNumber: "0671234567", description: "Приніс на ремонт, не гріє воду", device: { brand: "krups", serial: "k-1" },
+            clientPhone: PHONES.client2, description: "Приніс на ремонт, не гріє воду", device: { brand: "krups", serial: "k-1" },
             faultCategory: "no_power", intakeNote: "  Тріщина на кришці  ", missingAccessories: ["drip_tray", "cappuccinatore", "drip_tray"], accessories: ["water_tank"],
         }) as NextRequest));
         expect(r.status).toBe(201);
@@ -415,8 +415,8 @@ describe("history of the client and of the machine", () => {
     it("lists earlier jobs of the same client and of the same serial number", async () => {
         const current = await received({ device: { brand: "Saeco", serial: "ab-100" } }, { device: { brand: "Saeco", serial: "ab-100" } });
         const sameClient = await request({ description: "Минулого разу заміняли насос тут" });
-        const sameMachine = await received({ phoneNumber: "+380671800001", name: "Попередній власник", description: "Той самий апарат інший власник" }, { device: { brand: "Saeco", serial: " AB-100 " } });
-        const unrelated = await request({ phoneNumber: "+380671800002", name: "Хтось інший", description: "Зовсім інша історія" });
+        const sameMachine = await received({ phoneNumber: "+380671800001", firstName: "Попередній", lastName: "Власник", description: "Той самий апарат інший власник" }, { device: { brand: "Saeco", serial: " AB-100 " } });
+        const unrelated = await request({ phoneNumber: "+380671800002", firstName: "Хтось", lastName: "Інший", description: "Зовсім інша історія" });
         const r = await related(cast.manager, current.id);
         expect(r.status).toBe(200);
         expect(r.body.sameClient.map((j: { id: string }) => j.id)).toContain(sameClient.id);

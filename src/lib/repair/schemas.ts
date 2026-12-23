@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ACCESSORIES, APPROVAL_CHANNELS, FAULT_CATEGORIES, LIMITS, MISSING_ACCESSORIES, URGENCIES } from "@/config/repair";
 import { quoteLinesSchema } from "@/lib/repair/quote";
-import { nameField, phoneField } from "@/lib/auth-schemas";
+import { clientFields, phoneField } from "@/lib/auth-schemas";
 
 const text = (min: number, max: number, what: string) =>
     z.string({ error: `${what} обов'язкове` }).trim().min(min, `${what} занадто коротке`).max(max, `${what} занадто довге`);
@@ -27,8 +27,7 @@ const receivedDeviceSchema = deviceSchema.refine((d) => d.brand.length > 0, { me
 
 /** Public request form. `website` is a honeypot: humans never see or fill it. */
 export const publicRequestSchema = z.object({
-    name: nameField,
-    phoneNumber: phoneField,
+    ...clientFields,
     description: text(LIMITS.description.min, LIMITS.description.max, "Опис несправності"),
     device: deviceSchema.optional(),
     urgency: z.enum(URGENCIES).optional(),
@@ -39,10 +38,11 @@ export const publicRequestSchema = z.object({
 
 export const noteSchema = z.object({ text: text(LIMITS.note.min, LIMITS.note.max, "Нотатка") });
 
-/** Only a physical intake requires the device brand at creation. */
+const chosenClient = z.string({ error: "Спочатку оберіть клієнта" }).min(1, "Спочатку оберіть клієнта").max(30, "Невірний формат номера телефону");
+
+/** Staff intake is always for a registered client. Only a physical intake requires the device brand at creation. */
 export const walkInSchema = z.object({
-    name: nameField,
-    phoneNumber: phoneField,
+    clientPhone: chosenClient,
     description: text(LIMITS.description.min, LIMITS.description.max, "Опис несправності"),
     device: deviceSchema,
     urgency: z.enum(URGENCIES).optional(),

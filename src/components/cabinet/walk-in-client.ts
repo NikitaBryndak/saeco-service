@@ -12,7 +12,7 @@ function intakeBody(form: FormData) {
         return values.length ? values.map(String).sort() : undefined;
     };
     return {
-        name: text("name"), phoneNumber: form.get("phoneNumber"), description: text("description"),
+        clientPhone: text("clientPhone"), description: text("description"),
         device: { brand: text("brand"), model: text("model"), serial: text("serial") },
         urgency: form.get("urgency") || undefined, source: form.get("source") || undefined, faultCategory: form.get("faultCategory") || undefined,
         accessories: list("accessories"), intakeNote: text("intakeNote") || undefined, missingAccessories: list("missingAccessories"),
@@ -25,7 +25,7 @@ export type WalkInAttempt = { body: ReturnType<typeof intakeBody>; key: string; 
 // Compare server-normalized fields, but always replay the original payload and prepared image.
 function intakeIdentity(body: WalkInAttempt["body"]) {
     return JSON.stringify([
-        body.name, normalizePhone(body.phoneNumber) ?? body.phoneNumber, body.description,
+        normalizePhone(body.clientPhone) ?? body.clientPhone, body.description,
         normalizeBrand(body.device.brand), body.device.model, normalizeSerial(body.device.serial),
         body.urgency ?? "normal", body.faultCategory ?? "", [...new Set(body.accessories)].sort(),
         body.source ?? "walk_in", body.sendActivationLink, body.intakeNote ?? "", [...new Set(body.missingAccessories)].sort(),

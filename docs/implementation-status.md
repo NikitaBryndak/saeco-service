@@ -54,12 +54,19 @@ Verification: 2,032 tests in 25 files (added: ball/filter consistency, distribut
 
 Known limits: kanban loads at most 100 open jobs; a master can only attach photos to jobs assigned to them; the client sees staff-approved photos in their drawer but they are not shown on the public tracking page; no drag-and-drop between kanban columns (state changes go through the action buttons by design).
 
+## Clients
+
+- The "Клієнти" menu block (`/dashboard/clients`) is open to whoever has the store pages (manager, director, admin). Staff search by phone, surname or first name, and can add a client (first name, last name, phone) only from that search. The client card lists their repairs and starts a new one.
+- Every repair and loaner agreement belongs to a registered client. Intake and loaner checkout start with the client search, and the API refuses a phone that is not registered. The public request form asks for first name, last name and phone, and registers an unknown sender.
+- A client record is a user account keyed by phone. A phone already on record keeps its stored name. There is no screen to correct a client's name or phone yet. Repairs sent through the web form before this change have no record until the client is added with the same phone.
+
 ## Workshop workflow
 
 - Intake distinguishes an appliance accepted on site from a phone enquiry. Cabinet staff can add a photo immediately after saving the job. The board distinguishes the repair queue, director review and appliances awaiting collection; age starts at physical intake.
 - Technicians submit actual work and parts. The director can correct, return or approve the report. An increase above an already approved quote requires renewed client consent. The client sees the final amount when ready without seeing the internal report.
 - Accountants log contact, appointments, cash and pending transfers. An administrator verifies bank receipts and confirms physical handover. Only then does the repair move to the archive. Reports separate cash and bank, record expenses and show repair totals.
 - Ready SMS is explicit, with manual calling available. Local SMS uses the existing mock transport unless provider credentials are configured. The status shows operator submission, not delivery.
+- «Рекомендовано до замовлення» is its own menu page with the same need and replenishment lines as the parts ordering list, without the order history.
 - The resources workspace tracks part movements and loaner checkout/return. Repair suggestions use reviewed completed work and do not modify the worksheet or inventory.
 
 ## Not built yet
@@ -68,6 +75,7 @@ Known limits: kanban loads at most 100 open jobs; a master can only attach photo
 |---|---|
 | Invoices and master payouts | Not part of checkout and ledger |
 | Sales | Outside the repair workflow |
+| Products (Магазин → Продукція) | Menu item and a "work in progress" page only |
 | Telegram bot and cards | Not started |
 | Documents (intake receipt, act, warranty card) | Not started; photos are done (see above) |
 | Role-editing API and UI | The model and evaluation are complete and tested; there is no screen to create custom roles yet |

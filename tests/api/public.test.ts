@@ -17,7 +17,7 @@ beforeEach(async () => {
     cast = await makeCast();
 });
 
-const form = (o: Record<string, unknown> = {}) => ({ name: "Марія Коваль", phoneNumber: "0670000006", description: "Кавомашина не заварює каву, шумить", device: { brand: "Saeco", model: "Xelsis" }, ...o });
+const form = (o: Record<string, unknown> = {}) => ({ firstName: "Марія", lastName: "Коваль", phoneNumber: "0670000006", description: "Кавомашина не заварює каву, шумить", device: { brand: "Saeco", model: "Xelsis" }, ...o });
 const post = async (body: unknown, ip = "20.0.0.1") => {
     const res = await publicRequest(jsonRequest("/api/public/requests", "POST", body, { "x-forwarded-for": ip }) as NextRequest);
     return { status: res.status, body: await res.json() };
@@ -57,20 +57,20 @@ describe("public repair request", () => {
         expect(r.body.number).toMatch(/^R-\d{6}$/);
         expect(tokenOf(r.body.trackPath)).toMatch(/^[0-9a-f]{32}$/);
         const job = (await ServiceJob.findOne({ number: r.body.number }).lean())!;
-        expect(job).toMatchObject({ status: "pool", source: "web", clientPhone: PHONES.client, clientName: "Марія Коваль", createdBy: "public", version: 0 });
+        expect(job).toMatchObject({ status: "pool", source: "web", clientPhone: PHONES.client, clientName: "Клієнт Марія", createdBy: "public", version: 0 });
         expect(job.device).toMatchObject({ brand: "Saeco", model: "Xelsis" });
         expect((await JobEvent.find({ jobId: job._id }).lean()).map((e) => e.kind)).toEqual(["created"]);
         expect(await Notification.countDocuments({ userPhone: PHONES.manager, type: "created" })).toBe(1);
     });
 
     it("works without a device and defaults to normal urgency", async () => {
-        const r = await post({ name: "Олег Сидоренко", phoneNumber: "+380931234567", description: "Не вмикається зовсім" });
+        const r = await post({ firstName: "Олег", lastName: "Сидоренко", phoneNumber: "+380931234567", description: "Не вмикається зовсім" });
         expect(r.status).toBe(201);
         expect(await ServiceJob.findOne({ number: r.body.number }).lean()).toMatchObject({ urgency: "normal", device: { brand: "", model: "", serial: "" } });
     });
 
     it("rejects invalid input with 400 and creates nothing", async () => {
-        for (const bad of [form({ phoneNumber: "abc" }), form({ phoneNumber: "" }), form({ name: "" }), form({ description: "ні" }), form({ urgency: "asap" }), form({ device: { brand: "x".repeat(61) } }), { description: "тільки опис без контактів" }]) {
+        for (const bad of [form({ phoneNumber: "abc" }), form({ phoneNumber: "" }), form({ firstName: "" }), form({ lastName: "" }), form({ description: "ні" }), form({ urgency: "asap" }), form({ device: { brand: "x".repeat(61) } }), { description: "тільки опис без контактів" }]) {
             const r = await post(bad);
             expect(r.status, JSON.stringify(bad)).toBe(400);
         }

@@ -78,18 +78,21 @@ describe("action schema ↔ state machine consistency", () => {
 });
 
 describe("request schemas", () => {
-    const base = { name: "Марія", phoneNumber: "0689070070", description: "Не заварює каву" };
+    const base = { firstName: "Марія", lastName: "Коваль", phoneNumber: "0689070070", description: "Не заварює каву" };
     it("accept the minimal public request and default the device", () => {
         expect(publicRequestSchema.safeParse(base).success).toBe(true);
     });
     it("reject short descriptions and bad names", () => {
         expect(publicRequestSchema.safeParse({ ...base, description: "ні" }).success).toBe(false);
-        expect(publicRequestSchema.safeParse({ ...base, name: "М" }).success).toBe(false);
+        expect(publicRequestSchema.safeParse({ ...base, firstName: "М" }).success).toBe(false);
+        expect(publicRequestSchema.safeParse({ ...base, lastName: "  " }).success).toBe(false);
         expect(publicRequestSchema.safeParse({ ...base, description: "x".repeat(1001) }).success).toBe(false);
         expect(publicRequestSchema.safeParse({ ...base, urgency: "asap" }).success).toBe(false);
     });
     it("walk-in requires a device brand", () => {
-        expect(walkInSchema.safeParse({ ...base, device: { brand: "", model: "" } }).success).toBe(false);
-        expect(walkInSchema.safeParse({ ...base, device: { brand: "Saeco" } }).success).toBe(true);
+        const intake = { clientPhone: "+380689070070", description: base.description };
+        expect(walkInSchema.safeParse({ ...intake, device: { brand: "", model: "" } }).success).toBe(false);
+        expect(walkInSchema.safeParse({ ...intake, device: { brand: "Saeco" } }).success).toBe(true);
+        expect(walkInSchema.safeParse({ description: base.description, device: { brand: "Saeco" } }).success).toBe(false);
     });
 });

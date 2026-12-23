@@ -24,7 +24,9 @@ export async function proxy(req: NextRequest) {
     const adminFinance = token.role === "admin" && (page?.slug === "bank-transfers" || page?.slug === "account-ledger");
     const existingFinance = page?.slug === "cash-operations" && allowedPages.includes("books");
     const existingDirector = page?.slug === "finance-analytics" && (token.role === "admin" || token.role === "director");
-    if (page && !adminFinance && !existingFinance && !existingDirector && !allowedPages.includes(page.slug)) {
+    const existingFront = (page?.slug === "clients" || page?.slug === "front-products") && allowedPages.includes("front-jobs");
+    const existingParts = page?.slug === "recommended-orders" && allowedPages.includes("resources");
+    if (page && !adminFinance && !existingFinance && !existingDirector && !existingFront && !existingParts && !allowedPages.includes(page.slug)) {
         const home = homePathFor(allowedPages);
         const target = home === pathname || home === "/" ? "/" : home;
         return NextResponse.redirect(new URL(target, req.url));

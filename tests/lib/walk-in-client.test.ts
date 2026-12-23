@@ -5,8 +5,7 @@ const saved = { id: "job-1", number: "R-000001", activation: { requested: false,
 
 function intakeForm(source: "walk_in" | "phone" = "phone") {
     const form = new FormData();
-    form.set("name", "Тест");
-    form.set("phoneNumber", "0000000000");
+    form.set("clientPhone", "0000000000");
     form.set("brand", "Saeco");
     form.set("description", "Тестовий опис");
     form.set("source", source);
@@ -62,7 +61,7 @@ describe("walk-in request", () => {
         form.append("missingAccessories", "bean_hopper");
         const first = walkIn.prepareWalkIn(form);
         expect((await walkIn.createWalkIn(first)).ok).toBe(false);
-        form.set("phoneNumber", "+38 (000) 000-00-00");
+        form.set("clientPhone", "+38 (000) 000-00-00");
         form.set("brand", " SAECO ");
         form.set("serial", "SN AB");
         form.set("urgency", "normal");

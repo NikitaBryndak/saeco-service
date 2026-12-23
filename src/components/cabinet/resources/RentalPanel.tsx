@@ -5,6 +5,8 @@ import { Coffee, Plus } from "lucide-react";
 import { formatDateTime } from "@/lib/client-api";
 import { useApi } from "@/lib/use-api";
 import { Empty } from "@/components/cabinet/ui";
+import ClientPicker from "@/components/cabinet/ClientPicker";
+import type { Client } from "@/lib/clients/service";
 import { formatKop, uahToKop } from "@/shared/money";
 import { RENTAL_STATUS_LABELS, type RentalItemView, type RentalAgreementView, type RentalState } from "@/lib/resources/types";
 import { Field, focusHeading, formText, HistoryNav, ResourceFormEnd, ResourceResponse, useResourceMutation } from "./resource-ui";
@@ -125,20 +127,32 @@ type RentalFormProps = { url: string; machine: RentalItemView; saved: () => void
 function CheckoutForm({ url, machine, saved, reload, close }: RentalFormProps) {
     const { write, busy } = useResourceMutation();
     const [snapshot] = useState(machine);
+    const [client, setClient] = useState<Client | null>(null);
     async function submit(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
+        if (!client) return;
         const f = new FormData(e.currentTarget);
         const repair = formText(f, "repairNumber").trim();
-        const ok = await write(url, "POST", { version: snapshot.version, recipient: formText(f, "recipient"), phone: formText(f, "phone"),
+        const ok = await write(url, "POST", { version: snapshot.version, clientPhone: client.phoneNumber,
             ...(repair ? { repairNumber: repair } : {}), dueOn: formText(f, "dueOn"), depositKop: uahToKop(formText(f, "deposit")),
             condition: formText(f, "condition"), equipment: formText(f, "equipment"), signedRef: formText(f, "signedRef") }, "Договір зареєстровано. Апарат видано.");
         if (ok) saved(); else reload();
     }
+    if (!client) {
+        return <div className="card p col" style={{ gap: 10 }}>
+            <h3 tabIndex={-1} ref={focusHeading}>Договір видачі · {snapshot.code}</h3>
+            <p className="mute">Спочатку знайдіть клієнта, якому видаєте апарат.</p>
+            <ClientPicker onPick={setClient} />
+            <div><button type="button" className="btn g" onClick={close}>Скасувати</button></div>
+        </div>;
+    }
     return <form className="card p frm" aria-label="Договір видачі" onSubmit={submit}>
         <h3 className="f2" tabIndex={-1} ref={focusHeading}>Договір видачі · {snapshot.code}</h3>
         <p className="mute f2">Узгодьте строк і заставу. Звірте стан і комплектність та зафіксуйте підписаний договір перед видачею. Заповнення форми не бронює апарат.</p>
-        <Field label="Отримувач" name="recipient" max={100} />
-        <Field label="Телефон отримувача" name="phone" type="tel" max={30} />
+        <div className="row wrapf f2" style={{ gap: 10 }}>
+            <div><b>{client.name}</b> <span className="mute">· {client.phoneNumber}</span></div>
+            <button type="button" className="btn g s sp" onClick={() => setClient(null)} disabled={busy}>Змінити клієнта</button>
+        </div>
         <Field label="Повернути до" name="dueOn" type="date" />
         <Field label="Застава, ₴ (0 — без застави)" name="deposit" type="number" min={0} step="0.01" max={1_000_000} />
         <Field label="Номер ремонту (за наявності)" name="repairNumber" max={40} required={false} />

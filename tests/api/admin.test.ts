@@ -41,7 +41,7 @@ describe("permission matrix by role (regression pin)", () => {
         ["manager", () => cast.manager],
         ["admin", () => cast.admin],
     ];
-    const walkIn = { name: "Іван Петренко", phoneNumber: "+380671234567", description: "Приніс на ремонт кавомашину", device: { brand: "Saeco" } };
+    const walkIn = { clientPhone: PHONES.client2, description: "Дзвонив щодо ремонту кавомашини", source: "phone", device: {} };
     const endpoints: Array<{ name: string; run: () => Promise<{ status: number }>; expected: Record<Persona, number> }> = [
         { name: "GET /api/jobs", run: () => call(jobsGet, "/api/jobs"), expected: { anon: 401, client: 200, master: 200, manager: 200, admin: 200 } },
         { name: "POST /api/jobs (walk-in)", run: () => call(jobsPost, "/api/jobs", "POST", walkIn), expected: { anon: 401, client: 403, master: 403, manager: 201, admin: 201 } },
@@ -133,7 +133,7 @@ describe("changing roles and deactivating", () => {
         await signInAs(cast.admin);
         expect((await patch(PHONES.client2, { role: "manager" })).status).toBe(200);
         await signInAs({ ...cast.client2, role: "manager" });
-        expect((await call(jobsPost, "/api/jobs", "POST", { name: "Іван Петренко", phoneNumber: "+380671234567", description: "Приніс на ремонт кавомашину", device: { brand: "Saeco" } })).status).toBe(201);
+        expect((await call(jobsPost, "/api/jobs", "POST", { clientPhone: PHONES.client, description: "Дзвонив щодо ремонту кавомашини", source: "phone", device: {} })).status).toBe(201);
         const log = (await AuditLog.findOne({ action: "user.updated", entityId: PHONES.client2 }).lean()) as unknown as { details: Record<string, unknown> };
         expect(log.details).toMatchObject({ from: { role: "client", active: true }, to: { role: "manager" } });
     });

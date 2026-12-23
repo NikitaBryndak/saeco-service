@@ -14,6 +14,18 @@ export const nameField = z
     .min(MIN_NAME_LENGTH, "Ім'я занадто коротке")
     .max(MAX_NAME_LENGTH, "Ім'я занадто довге");
 
+const namePartField = (label: string) =>
+    z.string({ error: `${label} обов'язкове` })
+        .trim()
+        .min(MIN_NAME_LENGTH, `${label} занадто коротке`)
+        .max(MAX_NAME_LENGTH / 2, `${label} занадто довге`)
+        .transform((value) => value.replace(/\s+/g, " "));
+
+/** Everything a client needs to be registered. `fullName` is what gets stored and printed. */
+export const clientFields = { firstName: namePartField("Ім'я"), lastName: namePartField("Прізвище"), phoneNumber: phoneField };
+export const clientSchema = z.object(clientFields);
+export const fullName = (client: { firstName: string; lastName: string }) => `${client.firstName} ${client.lastName}`;
+
 export const purposeField = z.enum(OTP_PURPOSES, { error: "Некоректна мета коду" });
 
 export const sendOtpSchema = z.object({ phoneNumber: phoneField, purpose: purposeField.optional() });

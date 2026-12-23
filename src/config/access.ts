@@ -13,6 +13,8 @@ export interface AccessGroup {
     slug: string;
     label: string;
     pages: AccessPage[];
+    /** A menu block whose pages follow another group's role grant (no stored role needs to change). */
+    grantedBy?: string;
 }
 
 export const DIRECTOR_SCOPE = "director-ops";
@@ -24,9 +26,18 @@ export const ACCESS_GROUPS: AccessGroup[] = [
         pages: [{ slug: "my-orders", label: "Мої замовлення", paths: ["/dashboard/orders"] }],
     },
     {
+        slug: "clients",
+        label: "Клієнти",
+        grantedBy: "front",
+        pages: [{ slug: "clients", label: "Клієнти", paths: ["/dashboard/clients"] }],
+    },
+    {
         slug: "front",
         label: "Магазин",
-        pages: [{ slug: "front-jobs", label: "Ремонти", paths: ["/dashboard/front"] }],
+        pages: [
+            { slug: "front-jobs", label: "Ремонти", paths: ["/dashboard/front"] },
+            { slug: "front-products", label: "Продукція", paths: ["/dashboard/products"] },
+        ],
     },
     {
         slug: "workshop",
@@ -44,6 +55,7 @@ export const ACCESS_GROUPS: AccessGroup[] = [
         pages: [
             { slug: "director-review", label: "Перевірка ремонтів", paths: ["/dashboard/director-review"] },
             { slug: "resources", label: "Деталі й підмінні апарати", paths: ["/dashboard/resources"] },
+            { slug: "recommended-orders", label: "Рекомендовано до замовлення", paths: ["/dashboard/recommended"] },
             { slug: "finance-analytics", label: "Фінансова аналітика", paths: ["/dashboard/analytics"] },
         ],
     },
@@ -72,7 +84,7 @@ export const PAGE_GROUP_OF: Record<string, string> = {};
 for (const group of ACCESS_GROUPS) {
     for (const page of group.pages) {
         PAGE_BY_SLUG[page.slug] = page;
-        PAGE_GROUP_OF[page.slug] = group.slug;
+        PAGE_GROUP_OF[page.slug] = group.grantedBy ?? group.slug;
     }
 }
 export const ALL_PAGE_SLUGS: string[] = Object.keys(PAGE_BY_SLUG);

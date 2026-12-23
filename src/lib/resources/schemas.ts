@@ -27,8 +27,8 @@ export const rentalPatch = rentalCreate.omit({ needsInspection: true }).partial(
     .refine((fields) => Object.keys(fields).some((key) => key !== "version"), "Укажіть, що потрібно змінити.");
 
 export const checkoutInput = z.strictObject({
-    version, recipient: text(100, "Отримувач"),
-    phone: z.string().transform((value) => normalizePhone(value)).pipe(z.string({ error: "Укажіть дійсний номер телефону." })),
+    version,
+    clientPhone: z.string({ error: "Спочатку оберіть клієнта." }).transform((value) => normalizePhone(value)).pipe(z.string({ error: "Спочатку оберіть клієнта." })),
     repairNumber: text(40, "Номер ремонту").transform((s) => s.toUpperCase()).optional(),
     dueOn: z.iso.date({ error: "Укажіть дату повернення." }), depositKop: money,
     condition: text(500, "Стан при видачі"), equipment: text(500, "Комплект при видачі"),

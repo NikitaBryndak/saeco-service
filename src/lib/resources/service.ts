@@ -4,7 +4,7 @@ import type { z } from "zod";
 import type { Actor } from "@/lib/guards";
 import { connectToDatabase, withTransaction } from "@/lib/mongodb";
 import { normalizeBrand, normalizeSerial } from "@/lib/repair/flow";
-import { RepairError, visibilityFilter } from "@/lib/repair/service";
+import { RepairError, requireClient, visibilityFilter } from "@/lib/repair/service";
 import { RentalContract, RentalMachine, ResourceCatalog, ResourceMovement } from "@/models/resource";
 import ServiceJob from "@/models/serviceJob";
 import type { catalogCreate, catalogPatch, checkoutInput, movementInput, rentalCreate, rentalPatch, returnInput } from "./schemas";
@@ -144,10 +144,11 @@ export async function listAgreements(id: string, before?: string) {
     return history(await RentalContract.find({ itemId, ...beforeSequence(before) }).sort({ sequence: -1 }).limit(PAGE_SIZE + 1).lean(), agreementView);
 }
 
-export async function checkoutRental(id: string, { version, ...fields }: z.output<typeof checkoutInput>, actor: Actor) {
+export async function checkoutRental(id: string, { version, clientPhone, ...fields }: z.output<typeof checkoutInput>, actor: Actor) {
     const itemId = objectId(id);
     const checkedOutAt = new Date();
     if (fields.dueOn < kyivDate.format(checkedOutAt)) throw new RepairError(400, "due_date", "Дата повернення не може бути в минулому.");
+    const client = await requireClient(clientPhone);
 
     return withTransaction(async (session) => {
         if (fields.repairNumber) {
@@ -163,7 +164,7 @@ export async function checkoutRental(id: string, { version, ...fields }: z.outpu
             $inc: { version: 1 },
         }, { session, new: true }).lean();
         if (!item) throw conflict();
-        const [agreement] = await RentalContract.create([{ _id: agreementId, itemId, sequence: item.version, reference, ...fields, checkedOutAt, checkedOutBy: employee(actor) }], { session });
+        const [agreement] = await RentalContract.create([{ _id: agreementId, itemId, sequence: item.version, reference, ...fields, recipient: client.name, phone: client.phoneNumber, checkedOutAt, checkedOutBy: employee(actor) }], { session });
         return { item: rentalView(item), agreement: agreementView(agreement) };
     });
 }

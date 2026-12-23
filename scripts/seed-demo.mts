@@ -102,7 +102,10 @@ if ((await Job.countDocuments()) === 0) {
     const andriy = { phone: "+380670000005", name: "Майстер Андрій", role: "master", scopes: ["workshop-queue"] };
     const maria = { phone: "+380670000006", name: "Клієнт Марія", role: "client", scopes: ["my-orders"] };
     const lines = [{ kind: "labour" as const, label: "Діагностика та заміна вузла", quantity: 1, unitKop: 85000 }, { kind: "part" as const, label: "Запчастина", quantity: 1, unitKop: 120000 }];
-    const person = (n: number) => ({ name: ["Олексій Бондар", "Ірина Мельник", "Тарас Шевчук", "Наталія Коваленко", "Василь Лисенко", "Оксана Гончар", "Андрій Савчук", "Юлія Руденко"][n % 8], phoneNumber: `+38067555${String(1000 + n)}` });
+    const person = (n: number) => {
+        const [firstName, lastName] = ["Олексій Бондар", "Ірина Мельник", "Тарас Шевчук", "Наталія Коваленко", "Василь Лисенко", "Оксана Гончар", "Андрій Савчук", "Юлія Руденко"][n % 8].split(" ");
+        return { firstName, lastName, phoneNumber: `+38067555${String(1000 + n)}` };
+    };
     const fresh = async (n: number, brand: string, model: string, fault: string, description: string, urgency: "normal" | "urgent" = "normal", serial = "") =>
         (await createPublicRequest({ ...person(n), description, device: { brand, model, serial }, urgency, faultCategory: fault as never })).number;
     const idOf = async (number: string) => String((await Job.findOne({ number }).lean() as { _id: unknown })._id);
@@ -130,7 +133,7 @@ if ((await Job.countDocuments()) === 0) {
     await performAction(await idOf(w2), { action: "start_repair" }, andriy);
     await performAction(await idOf(w2), { action: "request_part", note: "Комплект ущільнень" }, andriy);
     const demoPhoto = await openAsBlob(new URL("../public/image/machine.jpg", import.meta.url), { type: "image/png" });
-    const r1 = await createWalkIn(manager, { name: "Клієнт Марія", phoneNumber: maria.phone, description: "Не заварює каву, шумить і тече знизу.", device: { brand: "Saeco", model: "Xelsis", serial: "XS-4471" }, faultCategory: "no_coffee", accessories: ["water_tank", "drip_tray"], urgency: "normal" }, { photo: new File([demoPhoto], "demo-machine.png", { type: demoPhoto.type }) });
+    const r1 = await createWalkIn(manager, { clientPhone: maria.phone, description: "Не заварює каву, шумить і тече знизу.", device: { brand: "Saeco", model: "Xelsis", serial: "XS-4471" }, faultCategory: "no_coffee", accessories: ["water_tank", "drip_tray"], urgency: "normal" }, { photo: new File([demoPhoto], "demo-machine.png", { type: demoPhoto.type }) });
     await performAction(r1.id, { action: "claim" }, petro);
     await performAction(r1.id, { action: "submit_findings", diagnosis: "Знос помпи, потрібна заміна." }, petro);
     await performAction(r1.id, { action: "issue_quote", lines, discountPercent: 0, clientNote: "Гарантія 6 місяців" }, manager);

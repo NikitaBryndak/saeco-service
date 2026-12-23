@@ -6,6 +6,8 @@ import JobAttachment from "@/models/jobAttachment";
 import BooksCase from "@/models/booksCase";
 import User from "@/models/user";
 import { connectToDatabase, withTransaction } from "@/lib/mongodb";
+import { fullName } from "@/lib/auth-schemas";
+import { ensureClient, type Client } from "@/lib/clients/service";
 import { reserveRepairParts, settleRepairParts } from "@/lib/resources/repairStock";
 import { initializeRepairNumber, nextCounterValue } from "@/models/counter";
 import { normalizePhone } from "@/lib/phone";
@@ -91,6 +93,16 @@ async function eventsOf(jobId: mongoose.Types.ObjectId): Promise<EventDoc[]> {
 
 // ─── Creation ────────────────────────────────────────────────────────
 
+/** The registered client a sale or service is recorded against. Throws when nobody is on record under the phone. */
+export async function requireClient(phoneInput: string): Promise<Client> {
+    const phone = normalizePhone(phoneInput);
+    if (!phone) throw new RepairError(400, "invalid_phone", "Невірний формат номера телефону");
+    await connectToDatabase();
+    const user = await User.findOne({ phoneNumber: phone }, { name: 1 }).lean();
+    if (!user) throw new RepairError(404, "client_not_found", "Клієнта не знайдено. Спочатку додайте клієнта.");
+    return { name: user.name, phoneNumber: phone };
+}
+
 export async function preparePhoto(file: File): Promise<PreparedPhoto> {
     if (file.size === 0) throw new RepairError(400, "empty_file", "Файл порожній.");
     if (file.size > ATTACHMENT_LIMITS.maxBytes) throw new RepairError(400, "too_large", `Файл завеликий (максимум ${Math.round(ATTACHMENT_LIMITS.maxBytes / 1_000_000)} МБ).`);
@@ -108,7 +120,6 @@ async function createNewJob(
     actor: EventActor,
     events: [CreationEvent, ...CreationEvent[]],
     photo?: PreparedPhoto,
-    provisionClient?: (session: mongoose.ClientSession) => Promise<void>,
 ) {
     const _id = new mongoose.Types.ObjectId();
     // GridFS streams do not participate in transactions. Stage the bytes, then publish their
@@ -117,8 +128,6 @@ async function createNewJob(
     try {
         return await withTransaction(async (session) => {
             const [job] = await ServiceJob.create([{ _id, ...data }], { session });
-            // A keyed intake only provisions a client after winning the job's key constraint.
-            await provisionClient?.(session);
             for (const event of events) await recordEvent(session, job, { ...event, actor });
             if (stored) {
                 const [attachment] = await JobAttachment.create([{
@@ -149,6 +158,8 @@ export async function createPublicRequest(input: PublicRequestInput, opts: { pho
     if (recent) return { number: recent.number, publicToken: recent.publicToken, duplicate: true };
 
     const photo = opts.photo ? await preparePhoto(opts.photo) : undefined;
+    // An unknown phone registers the client first; a known one keeps the name already on record.
+    const { name: clientName } = await ensureClient(phone, fullName(input));
     await initializeRepairNumber();
     const number = formatNumber(await nextCounterValue("repair-job"));
     const publicToken = randomBytes(16).toString("hex");
@@ -156,13 +167,13 @@ export async function createPublicRequest(input: PublicRequestInput, opts: { pho
     const urgency = input.urgency ?? "normal";
 
     const job = await createNewJob(
-        { number, publicToken, source: "web", clientName: input.name, clientPhone: phone, description: input.description, device, urgency, faultCategory: input.faultCategory ?? "", status: "pool", createdBy: "public", intakeNote: input.intakeNote || undefined, missingAccessories: input.missingAccessories },
-        { phone: "", name: input.name, role: "public" },
+        { number, publicToken, source: "web", clientName, clientPhone: phone, description: input.description, device, urgency, faultCategory: input.faultCategory ?? "", status: "pool", createdBy: "public", intakeNote: input.intakeNote || undefined, missingAccessories: input.missingAccessories },
+        { phone: "", name: clientName, role: "public" },
         [{ kind: "created", from: "", to: "pool", text: "Заявку подано через сайт", publicLabel: "Заявку отримано", at: now }],
         photo,
     );
 
-    await logAudit({ action: "repair.created", entityType: "repair-job", entityId: job._id.toString(), userId: phone, userPhone: phone, userName: input.name, details: { number, source: "web" } });
+    await logAudit({ action: "repair.created", entityType: "repair-job", entityId: job._id.toString(), userId: phone, userPhone: phone, userName: clientName, details: { number, source: "web" } });
     await notifyForEvent(job, "created", "");
     return { number, publicToken, duplicate: false };
 }
@@ -202,8 +213,7 @@ async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: WalkI
     const photo = opts.photo ? await preparePhoto(opts.photo) : undefined;
     await connectToDatabase();
     const now = opts.now ?? new Date();
-    const phone = normalizePhone(input.phoneNumber);
-    if (!phone) throw new RepairError(400, "invalid_phone", "Невірний формат номера телефону");
+    const { phoneNumber: phone, name: clientName } = await requireClient(input.clientPhone);
 
     const urgency = input.urgency ?? "normal";
     const device = { brand: normalizeBrand(input.device.brand), model: input.device.model, serial: normalizeSerial(input.device.serial) };
@@ -220,7 +230,7 @@ async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: WalkI
         // Keep the original fingerprint when no new intake fields are present, so existing keys still replay.
         const extended = !!photo || !!intakeNote || missingAccessories.length > 0;
         const hash = createHash("sha256").update(JSON.stringify([
-            extended ? "walk-in-v2" : "walk-in-v1", input.name, phone, input.description, device.brand, device.model, device.serial,
+            extended ? "walk-in-v2" : "walk-in-v1", phone, input.description, device.brand, device.model, device.serial,
             urgency, faultCategory, [...new Set(accessories)].sort(), source, !!input.sendActivationLink,
             ...(extended ? [intakeNote ?? "", [...new Set(missingAccessories)].sort(), photo ? safeDisplayName(photo.name) : null] : []),
         ]));
@@ -243,19 +253,6 @@ async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: WalkI
     }
     if (received && !photo) throw new RepairError(400, "photo_required", "Додайте фото апарата під час приймання.");
 
-    // A client without an account gets a pending one (no password) so the job shows up in their cabinet once they activate.
-    async function provisionClient(session?: mongoose.ClientSession) {
-        const query = User.findOne({ phoneNumber: phone }, { _id: 1 });
-        if (session) query.session(session);
-        if (await query.lean()) return;
-        try {
-            await User.create([{ name: input.name, phoneNumber: phone, role: "client" }], { session });
-        } catch (error) {
-            // A transaction must abort on duplicate; the keyed caller can retry it once.
-            if (session || !(error instanceof mongoose.mongo.MongoServerError && error.code === 11000)) throw error;
-        }
-    }
-    if (!key) await provisionClient();
 
     await initializeRepairNumber();
     const number = formatNumber(await nextCounterValue("repair-job"));
@@ -265,7 +262,7 @@ async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: WalkI
 
     const insert = () => createNewJob(
         {
-            number, publicToken, source, clientName: input.name, clientPhone: phone, description: input.description, device, urgency, status: received ? "received" : "pool",
+            number, publicToken, source, clientName, clientPhone: phone, description: input.description, device, urgency, status: received ? "received" : "pool",
             faultCategory, accessories: received ? accessories : [], createdBy: actor.phone,
             intakeNote, missingAccessories,
             ...(received ? { receivedAt: now, receivedBy: actor.phone, ...(urgency === "urgent" ? { slaDueAt: addWorkingDays(now, 1) } : {}) } : {}),
@@ -274,22 +271,17 @@ async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: WalkI
         actor,
         events,
         photo,
-        key ? provisionClient : undefined,
     );
 
     let job: Awaited<ReturnType<typeof insert>>;
-    for (let attempt = 0; ; attempt++) {
-        try {
-            job = await insert();
-            break;
-        } catch (error) {
-            if (!key || !(error instanceof mongoose.mongo.MongoServerError) || error.code !== 11000) throw error;
-            // The winning transaction has already reserved activation. A loser must stop before all side effects.
-            const result = await replay();
-            if (result) return result;
-            // A different intake (or account registration) may have provisioned this customer concurrently.
-            if (attempt !== 0 || error.keyPattern?.phoneNumber !== 1) throw error;
-        }
+    try {
+        job = await insert();
+    } catch (error) {
+        if (!key || !(error instanceof mongoose.mongo.MongoServerError) || error.code !== 11000) throw error;
+        // The winning transaction has already reserved activation. A loser must stop before all side effects.
+        const result = await replay();
+        if (result) return result;
+        throw error;
     }
 
     if (input.sendActivationLink) {
@@ -297,7 +289,7 @@ async function persistWalkIn(actor: RepairActor, input: WalkInInput, opts: WalkI
         try {
             const token = await issueActivationToken(phone, now);
             if (token) {
-                const message = activationLinkSms(input.name, buildActivationLink(opts.baseUrl ?? BASE_URL, token));
+                const message = activationLinkSms(clientName, buildActivationLink(opts.baseUrl ?? BASE_URL, token));
                 attemptedDelivery = true;
                 const result = key ? await sendSMS(phone, message, { redactLogs: true }) : await sendSMS(phone, message);
                 activationState = key && result.provider === "mock" ? "mocked" : "sent";
@@ -447,6 +439,8 @@ export async function getJobForActor(jobId: string, actor: RepairActor) {
 
 export interface ListQuery {
     master?: string;
+    /** Repairs of one client, by phone. */
+    client?: string;
     status?: RepairStatus;
     q?: string;
     page: number;
@@ -469,6 +463,11 @@ export async function listJobs(actor: RepairActor, query: ListQuery, now = new D
         and.push({ assignedMaster: master });
     }
     if (query.status && (REPAIR_STATUSES as readonly string[]).includes(query.status)) and.push({ status: query.status });
+    if (query.client && actor.scopes.includes("front-jobs")) {
+        const client = normalizePhone(query.client);
+        if (!client) throw new RepairError(400, "invalid_phone", "Невірний формат номера телефону");
+        and.push({ clientPhone: client });
+    }
     if (query.scope === "open") and.push({ status: { $ne: "closed" }, cancellation: null });
     if (query.scope === "archive") and.push({ $or: [{ status: "closed" }, { cancellation: { $ne: null } }] });
     // Free-text search is a manager tool: it matches client phones and names, which other roles must not be able to probe.

@@ -12,14 +12,13 @@ import JobEvent from "@/models/jobEvent";
 import JobAttachment from "@/models/jobAttachment";
 import User from "@/models/user";
 import AuditLog from "@/models/auditLog";
-import { jsonRequest, makeCast, params, photoCreationRequest, signInAs } from "../helpers";
+import { jsonRequest, makeCast, makeUser, params, photoCreationRequest, signInAs } from "../helpers";
 
 vi.mock("next-auth", () => ({ getServerSession: vi.fn() }));
 vi.mock("@/lib/sms", () => ({ sendSMS: vi.fn(async () => ({ provider: "kyivstar", messageId: "accepted-test-message" })) }));
 
 const intake = {
-    name: "Test Intake",
-    phoneNumber: "0500000314",
+    clientPhone: "0500000314",
     description: "Synthetic test fault",
     device: { brand: "Saeco", serial: "test01" },
     accessories: ["water_tank", "power_cable"],
@@ -43,6 +42,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
     cast = await makeCast();
+    await makeUser("+380500000314", "client", "Test Intake", { password: undefined });
     await signInAs(cast.manager);
     vi.mocked(sendSMS).mockClear();
 });
@@ -53,7 +53,7 @@ async function submit(body: Record<string, unknown>, photo?: File) {
     return { status: res.status, body: await res.json() };
 }
 
-it("fails closed without provisioning the missing index at runtime", async () => {
+it("fails closed without creating the missing index at runtime", async () => {
     await ServiceJob.collection.dropIndex(indexOptions.name);
     const body = { ...intake, sendActivationLink: false };
     const input = { ...body, idempotencyKey: randomUUID() };
@@ -64,7 +64,6 @@ it("fails closed without provisioning the missing index at runtime", async () =>
         expect(await ServiceJob.collection.indexExists(indexOptions.name)).toBe(false);
         expect(await ServiceJob.countDocuments()).toBe(0);
         expect(await JobEvent.countDocuments()).toBe(0);
-        expect(await User.countDocuments({ phoneNumber: "+380****0314" })).toBe(0);
         expect((await submit(body)).status).toBe(201);
     } finally {
         error.mockRestore();
@@ -115,7 +114,7 @@ it("replays the original result for the same normalized walk-in", async () => {
     const replay = await submit({
         ...intake,
         idempotencyKey: idempotencyKey.toUpperCase(),
-        phoneNumber: "+380 (50) 000-03-14",
+        clientPhone: "+380 (50) 000-03-14",
         description: ` ${intake.description} `,
         device: { brand: " saeco ", model: "", serial: "TEST01" },
         accessories: ["power_cable", "water_tank", "water_tank"],
@@ -159,8 +158,9 @@ it("does not duplicate the intake attachment on replay and rejects changed condi
     expect(await ServiceJob.countDocuments()).toBe(1);
 });
 
-it("a competing changed request loses to the unique constraint without creating a pending account", async () => {
+it("a competing changed request loses to the unique constraint without side effects", async () => {
     const idempotencyKey = randomUUID();
+    await makeUser("+380500000315", "client", "Other Intake");
     const phoneNumbers = ["0500000314", "0500000315"];
     const insert = ServiceJob.create.bind(ServiceJob);
     let release!: () => void;
@@ -172,13 +172,12 @@ it("a competing changed request loses to the unique constraint without creating 
         return insert(...args);
     }) as typeof ServiceJob.create);
     try {
-        const results = await Promise.all(phoneNumbers.map((phoneNumber) => submit({ ...intake, phoneNumber, idempotencyKey })));
+        const results = await Promise.all(phoneNumbers.map((clientPhone) => submit({ ...intake, clientPhone, idempotencyKey })));
         expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
         const indexes = await ServiceJob.collection.indexes();
         expect(indexes).toContainEqual(expect.objectContaining({ key: { createdBy: 1, "walkInRequest.key": 1 }, unique: true }));
         expect(await ServiceJob.countDocuments()).toBe(1);
         expect(await JobEvent.countDocuments()).toBe(3);
-        expect(await User.countDocuments({ phoneNumber: { $in: ["+380500000314", "+380500000315"] } })).toBe(1);
         expect(await JobAttachment.countDocuments()).toBe(1);
         expect(await mongoose.connection.db!.collection("jobfiles.files").countDocuments()).toBe(1);
         expect(sendSMS).toHaveBeenCalledTimes(1);
@@ -303,7 +302,7 @@ it("logs only a fixed diagnostic for a keyed mock SMS and never reports it sent"
             .toEqual([["[SMS mock] Delivery simulated; no SMS sent."]]);
         const output = inspect(log.mock.calls);
         expect(output).not.toContain("+380****0314");
-        expect(output).not.toContain(input.name);
+        expect(output).not.toContain("Test Intake");
         expect(output).not.toContain("/activate?token=");
         expect(first.body.activation).toEqual({ requested: true, sent: false, error: "SMS не надіслано: тестовий режим." });
         expect(await submit(input)).toEqual(first);

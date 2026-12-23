@@ -6,18 +6,19 @@ import { createWalkIn, prepareWalkIn, WalkInPayloadChangedError, type WalkInAtte
 import { ACCESSORIES, ACCESSORY_LABELS, FAULT_CATEGORIES, FAULT_LABELS, KNOWN_BRANDS, URGENCIES, URGENCY_LABELS } from "@/config/repair";
 import { useToast } from "@/components/cabinet/Toasts";
 import CreationConditionFields from "@/components/CreationConditionFields";
+import ClientPicker from "@/components/cabinet/ClientPicker";
+import type { Client } from "@/lib/clients/service";
 
-/** Record a phone enquiry or accept an appliance and capture its intake condition. */
-export default function WalkInForm({ onCreated, onClose }: { onCreated: (id: string) => void; onClose: () => void }) {
+/** Choose the client, then record a phone enquiry or accept an appliance and capture its intake condition. */
+export default function WalkInForm({ client: preset, onCreated, onClose }: { client?: Client; onCreated: (id: string) => void; onClose: () => void }) {
     const toast = useToast();
+    const [client, setClient] = useState<Client | null>(preset ?? null);
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [unconfirmed, setUnconfirmed] = useState(false);
     const [source, setSource] = useState<"walk_in" | "phone">("walk_in");
     const attempt = useRef<WalkInAttempt>(undefined);
     const submitting = useRef(false);
-    const intakeForm = useRef<HTMLFormElement>(null);
-    const clientName = useRef<HTMLInputElement>(null);
 
     function submit(e: React.FormEvent<HTMLFormElement>) {
         e.preventDefault();
@@ -43,7 +44,7 @@ export default function WalkInForm({ onCreated, onClose }: { onCreated: (id: str
         if (!res.ok || typeof res.data?.id !== "string" || !res.data.id || typeof res.data.number !== "string" || !res.data.number) {
             submitting.current = false;
             const code = res.data?.code;
-            const rejected = res.status === 413 || (res.status === 400 && (res.data?.field ||
+            const rejected = res.status === 413 || code === "client_not_found" || (res.status === 400 && (res.data?.field ||
                 code === "invalid_phone" || code === "photo_required" || code === "empty_file" || code === "too_large" || code === "bad_type"));
             // A pre-write failure only clears the key if no earlier try might have committed.
             if (!retrying && (rejected || (res.status === 0 && code === "photo_not_prepared"))) {
@@ -67,11 +68,10 @@ export default function WalkInForm({ onCreated, onClose }: { onCreated: (id: str
         if (submitting.current || !attempt.current) return;
         if (!window.confirm("Попередню заявку вже могло бути створено. Не реєструйте її повторно. Почати іншу заявку?")) return;
         attempt.current = undefined;
-        intakeForm.current?.reset();
+        setClient(preset ?? null);
         setSource("walk_in");
         setUnconfirmed(false);
         setError(null);
-        clientName.current?.focus();
     }
 
     function closeUnsaved() {
@@ -86,7 +86,11 @@ export default function WalkInForm({ onCreated, onClose }: { onCreated: (id: str
                     <h2 id="walk-in-title" style={{ fontSize: 22 }}>Нова заявка</h2>
                     <button type="button" className="ib sp" aria-label="Закрити" disabled={pending || unconfirmed} onClick={closeUnsaved}><X size={18} aria-hidden="true" /></button>
                 </header>
-                <form ref={intakeForm} onSubmit={submit} className="body" style={{ gap: 16 }}>
+                {!client ? <div className="body" style={{ gap: 16 }}><p className="mute">Крок 1 з 2: знайдіть клієнта.</p><ClientPicker onPick={setClient} /></div> : <form key={client.phoneNumber} onSubmit={submit} className="body" style={{ gap: 16 }}>
+                    <div className="card row wrapf" style={{ gap: 10, padding: 12 }}>
+                        <div className="col" style={{ minWidth: 0 }}><b>{client.name}</b><span className="mute">{client.phoneNumber}</span></div>
+                        <button type="button" className="btn g s sp" onClick={() => setClient(null)} disabled={pending || unconfirmed}>Змінити клієнта</button>
+                    </div>
                     <div className="seg" role="group" aria-label="Джерело звернення" inert={pending}>
                         <button type="button" className={source === "walk_in" ? "on" : ""} aria-pressed={source === "walk_in"} onClick={() => setSource("walk_in")} disabled={pending}>Апарат у сервісі</button>
                         <button type="button" className={source === "phone" ? "on" : ""} aria-pressed={source === "phone"} onClick={() => setSource("phone")} disabled={pending}>Дзвінок без апарата</button>
@@ -94,8 +98,7 @@ export default function WalkInForm({ onCreated, onClose }: { onCreated: (id: str
                     <p className="mute">{source === "walk_in" ? "Час приймання фіксується сервером і відображається за Києвом. Фото доступне лише працівникам сервісу." : "Дзвінок не фіксує фізичного приймання апарата."}</p>
                     <div className="frm" inert={pending}>
                         <input type="hidden" name="source" value={source} />
-                        <div className="fld"><label htmlFor="w-name">Ім&apos;я клієнта</label><input ref={clientName} id="w-name" name="name" required className="in" autoComplete="off" /></div>
-                        <div className="fld"><label htmlFor="w-phone">Телефон</label><input id="w-phone" name="phoneNumber" type="tel" required className="in" placeholder="068 907 00 70" /></div>
+                        <input type="hidden" name="clientPhone" value={client.phoneNumber} />
                         <div className="fld"><label htmlFor="w-brand">Марка</label><input id="w-brand" name="brand" required={source === "walk_in"} className="in" list="w-brands" /><datalist id="w-brands">{KNOWN_BRANDS.map((b) => <option key={b} value={b} />)}</datalist></div>
                         <div className="fld"><label htmlFor="w-model">Модель</label><input id="w-model" name="model" className="in" /></div>
                         <div className="fld"><label htmlFor="w-serial">Серійний номер</label><input id="w-serial" name="serial" className="in" /><span className="hint">За ним ми знайдемо історію апарата</span></div>
@@ -120,7 +123,7 @@ export default function WalkInForm({ onCreated, onClose }: { onCreated: (id: str
                         </>
                     )}
                     <div className="row"><button type="submit" className={unconfirmed ? "btn g" : "btn"} disabled={pending}>{pending ? "Створюємо…" : unconfirmed ? "Повторити з поточними даними" : source === "phone" ? "Записати звернення" : "Прийняти апарат"}</button>{!unconfirmed && <button type="button" className="btn g" disabled={pending} onClick={closeUnsaved}>Скасувати</button>}</div>
-                </form>
+                </form>}
             </aside>
         </>
     );
